@@ -379,6 +379,15 @@
       "upstreamIssue": null,
       "removalCondition": "This downstream release no longer uses Rinspace branding or upstream provides a configurable localized application-brand hook with equivalent project-name isolation.",
       "integrationStatus": "The production build passed actual Chromium acceptance: the default English tab title was Rinspace Online Editor, changing the in-app locale to Simplified Chinese immediately changed it to 芥子环在线编辑器, and the accepted v0.2.4 Rinspace mark appeared through the reviewed local asset path. Public release and production consumption remain separate gates."
+    },
+    {
+      "id": "single-toolbar-auxiliary-tool-entries",
+      "files": ["src/components/auxiliary/AuxiliaryPanelToggle.tsx", "src/components/auxiliary/AuxiliarySidebarHost.tsx", "src/components/editor/EditorTabs.tsx", "src/components/agent/AgentPanelHost.tsx", "src/components/common/Icons.tsx", "src/styles/components/auxiliary-sidebar.css"],
+      "purpose": "Open shared auxiliary panels from existing editor toolbar actions. Add one generic registered-panel toggle for the optional Agent in the editor tabs toolbar, remove the duplicate right activity rail, and retain mounted hidden panel slots so switching or closing tools preserves local state. Custom viewers and the no-open-file state keep access to the assistant. Product policy and the lazily mounted Agent implementation remain in extras. Anchor narrow overlays below the measured toolbar so their controls remain reachable.",
+      "tests": ["tests/components/AuxiliarySidebar.test.tsx", "tests/components/AgentPanelHost.test.tsx", "tests/components/EditorTabsDurability.test.tsx"],
+      "upstreamIssue": null,
+      "removalCondition": "Upstream supplies equivalent single-entry toolbar controls and persistent shared auxiliary panel ownership.",
+      "integrationStatus": "Local candidate; focused tests and browser validation are required before immutable release and private consumption."
     }
   ]
 }

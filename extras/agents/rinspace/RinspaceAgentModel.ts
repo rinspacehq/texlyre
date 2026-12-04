@@ -14,12 +14,12 @@ import {
 	isRinspaceAgentJSONObject,
 	isRinspaceAgentToolName,
 	RINSPACE_AGENT_MAX_TOOL_CALLS,
+	RINSPACE_AGENT_MAX_REPLY_BYTES,
 } from './RinspaceAgentProtocol';
 import { rinspaceAgentProblem } from './RinspaceAgentProblem';
 
-const TURN_LIMIT = 1024 * 1024;
-const RESPONSE_LIMIT = 1024 * 1024;
-const RESPONSE_TEXT_LIMIT = 64 * 1024;
+const TURN_LIMIT = 8 * 1024 * 1024;
+const RESPONSE_LIMIT = 8 * 1024 * 1024;
 const finishReasons = new Set<AgentModelFinishReason>([
 	'stop',
 	'tool-calls',
@@ -103,7 +103,7 @@ function requireResponse(value: unknown): ValidatedRinspaceTurnResponse {
 	}
 	if (
 		response.text !== undefined &&
-		new TextEncoder().encode(response.text).byteLength > RESPONSE_TEXT_LIMIT
+		new TextEncoder().encode(response.text).byteLength > RINSPACE_AGENT_MAX_REPLY_BYTES
 	) {
 		throw new Error('Agent response text is invalid');
 	}

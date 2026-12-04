@@ -242,13 +242,13 @@ test.each(invalidResponses)('rejects %s before it enters the Agent runtime', asy
 
 test('rejects declared and actual oversized responses plus malformed JSON', async () => {
 	const model = new RinspaceAgentModel('run-1');
-	const declared = response('{}', 200, String(1024 * 1024 + 1));
+	const declared = response('{}', 200, String(8 * 1024 * 1024 + 1));
 	(fetch as jest.Mock).mockResolvedValueOnce(declared);
 	await expect(collect(model)).rejects.toThrow('response exceeds the browser limit');
 	expect(declared.text).not.toHaveBeenCalled();
 
 	(fetch as jest.Mock).mockResolvedValueOnce(
-		response(JSON.stringify({ text: 'x'.repeat(1024 * 1024) })),
+		response(JSON.stringify({ text: 'x'.repeat(8 * 1024 * 1024) })),
 	);
 	await expect(collect(model)).rejects.toThrow('response exceeds the browser limit');
 
@@ -304,4 +304,21 @@ test('surfaces policy failures and marks temporary failures for an idempotent re
 		},
 	]);
 	expect(fetch).toHaveBeenCalledTimes(6);
+});
+
+
+test('accepts a long Unicode reply and preserves it in the next turn history', async () => {
+	const text = '中文公式 $x^2$\n'.repeat(9000);
+	(fetch as jest.Mock).mockResolvedValue(response(JSON.stringify({
+		text, finishReason: 'stop', requestId: 'long-reply',
+		usage: { inputTokens: 1, outputTokens: 24000, cacheReadTokens: 0, cacheWriteTokens: 0 },
+	})));
+	const model = new RinspaceAgentModel('run-long');
+	const events = await collect(model);
+	expect(events[0]).toEqual({ type: 'text-delta', text });
+	for await (const _event of model.stream({
+		messages: [{ role: 'assistant', content: [{ type: 'text', text }] }], tools: [],
+	})) { /* consume the validated response */ }
+	const body = JSON.parse((fetch as jest.Mock).mock.calls[1][1].body as string);
+	expect(body.messages).toEqual([{ role: 'assistant', content: [{ type: 'text', text }] }]);
 });

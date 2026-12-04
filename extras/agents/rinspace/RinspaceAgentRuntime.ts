@@ -18,6 +18,8 @@ import { rinspaceAgentProblem } from './RinspaceAgentProblem';
 import {
 	isRinspaceAgentCallId,
 	isRinspaceAgentToolName,
+	RINSPACE_AGENT_MAX_OUTPUT_TOKENS,
+	RINSPACE_AGENT_MAX_REPLY_BYTES,
 } from './RinspaceAgentProtocol';
 import {
 	createRinspaceAgentTools,
@@ -98,7 +100,7 @@ function validateConfig(value: unknown): RinspaceAgentConfig {
 		config.maxIterations > 128 ||
 		!Number.isSafeInteger(config.maxOutputTokens) ||
 		config.maxOutputTokens < 0 ||
-		config.maxOutputTokens > 4096 ||
+		config.maxOutputTokens > RINSPACE_AGENT_MAX_OUTPUT_TOKENS ||
 		!Number.isSafeInteger(config.maxGoodness) ||
 		config.maxGoodness < 0 ||
 		config.maxGoodness > 1_000_000_000_000 ||
@@ -170,7 +172,7 @@ function validateConfirmedTurns(value: unknown): RinspaceAgentConfirmedTurn[] {
 				turn.operationId,
 			) ||
 			typeof text !== 'string' ||
-			new TextEncoder().encode(text).byteLength > 64 * 1024 ||
+			new TextEncoder().encode(text).byteLength > RINSPACE_AGENT_MAX_REPLY_BYTES ||
 			!Array.isArray(toolCalls) ||
 			toolCalls.length > 32 ||
 			!['stop', 'tool-calls', 'max-tokens'].includes(String(finishReason)) ||

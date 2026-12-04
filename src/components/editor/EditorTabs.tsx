@@ -5,6 +5,8 @@ import { useCallback, useEffect, useState, useRef } from 'react';
 import { t } from '@/i18n';
 import { createNamedLogger } from '@/logging';
 import { useEditorTabs } from '../../hooks/useEditorTabs';
+import { useAuxiliarySidebar } from '../../hooks/useAuxiliarySidebar';
+import AuxiliaryPanelToggle from '../auxiliary/AuxiliaryPanelToggle';
 import { useHeaderVisibility } from '../../hooks/useHeaderVisibility';
 import { useWheelScroll } from '../../hooks/useWheelScroll';
 import { pluginRegistry } from '../../plugins/PluginRegistry';
@@ -72,6 +74,7 @@ const EditorTabs: React.FC<EditorTabsProps> = ({ onTabSwitch, projectId }) => {
 	}, [projectId, tabs, markTabDirty]);
 
 	const { headerVisible, setHeaderVisible } = useHeaderVisibility();
+	const { panels } = useAuxiliarySidebar();
 
 	const [isDragging, setIsDragging] = useState(false);
 	const [dragOverIndex, setDragOverIndex] = useState<number>(-1);
@@ -375,7 +378,7 @@ const EditorTabs: React.FC<EditorTabsProps> = ({ onTabSwitch, projectId }) => {
 			document.removeEventListener('editor-cursor-update', handleCursorUpdate);
 	}, [tabs, activeTabId, updateTabEditorState]);
 
-	if (tabs.length === 0) return null;
+	if (tabs.length === 0 && !panels.some((panel) => panel.id === 'agent')) return null;
 
 	const getTabClasses = (index: number, tabId: string) => {
 		let classes = `editor-tab ui-tab ${tabId === activeTabId ? 'active' : ''}`;
@@ -410,7 +413,7 @@ const EditorTabs: React.FC<EditorTabsProps> = ({ onTabSwitch, projectId }) => {
 
 	return (
 		<>
-			<div ref={tabsContainerRef} className='editor-tabs-container'>
+			<div ref={tabsContainerRef} className='editor-tabs-container' data-auxiliary-toolbar>
 				<button
 					type='button'
 					className='scroll-button scroll-left ui-icon-button'
@@ -503,6 +506,7 @@ const EditorTabs: React.FC<EditorTabsProps> = ({ onTabSwitch, projectId }) => {
 					<ChevronRightIcon />
 				</button>
 
+				<AuxiliaryPanelToggle panelId='agent' />
 				<button
 					type='button'
 					className={`ui-icon-button ${headerVisible ? 'active' : ''}`}

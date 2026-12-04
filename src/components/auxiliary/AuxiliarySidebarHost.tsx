@@ -1,9 +1,8 @@
 import type React from 'react';
-import { useCallback } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 
 import { t } from '@/i18n';
 import { useAuxiliarySidebar } from '../../hooks/useAuxiliarySidebar';
-import { CloseIcon } from '../common/Icons';
 import ResizablePanel from '../common/ResizablePanel';
 
 interface AuxiliarySidebarHostProps {
@@ -27,7 +26,7 @@ const AuxiliaryPanelSlot: React.FC<{
 			id={`auxiliary-panel-${id}`}
 			ref={setTarget}
 			className='auxiliary-panel-slot'
-			role='tabpanel'
+			role='region'
 			aria-label={label}
 			hidden={!selected}
 		/>
@@ -38,59 +37,40 @@ const AuxiliarySidebarHost: React.FC<AuxiliarySidebarHostProps> = ({
 	width,
 	onResize,
 }) => {
-	const { panels, activePanelId, activatePanel, closePanel, setPanelTarget } =
+	const { panels, activePanelId, setPanelTarget } =
 		useAuxiliarySidebar();
+
+	const hostRef = useRef<HTMLElement | null>(null);
+	const [toolbarBottom, setToolbarBottom] = useState<number>();
+	useLayoutEffect(() => {
+		const host = hostRef.current;
+		const toolbar = host?.parentElement?.querySelector<HTMLElement>('[data-auxiliary-toolbar]');
+		if (!toolbar) return;
+		const measure = () => {
+			const bottom = toolbar.getBoundingClientRect().bottom;
+			setToolbarBottom(bottom > 0 ? bottom : undefined);
+		};
+		measure();
+		const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure);
+		observer?.observe(toolbar);
+		if (toolbar.parentElement) observer?.observe(toolbar.parentElement);
+		window.addEventListener('resize', measure);
+		return () => {
+			observer?.disconnect();
+			window.removeEventListener('resize', measure);
+		};
+	}, [panels.length]);
 
 	if (panels.length === 0) return null;
 
 	return (
 		<aside
+			ref={hostRef}
+			style={toolbarBottom === undefined ? undefined : { '--auxiliary-toolbar-bottom': `${toolbarBottom}px` } as React.CSSProperties}
 			className='auxiliary-sidebar'
 			data-expanded={activePanelId ? 'true' : 'false'}
 			aria-label={t('Tools')}
 		>
-			<div
-				className='auxiliary-activity-rail'
-				role='tablist'
-				aria-label={t('Tools')}
-				aria-orientation='vertical'
-			>
-				{panels.map((panel) => {
-					const Icon = panel.icon;
-					const selected = panel.id === activePanelId;
-					return (
-						<button
-							key={panel.id}
-							type='button'
-							role='tab'
-							className='ui-icon-button auxiliary-activity-tab'
-							data-variant='ghost'
-							aria-selected={selected}
-							aria-controls={`auxiliary-panel-${panel.id}`}
-							aria-label={panel.label}
-							title={panel.label}
-							onClick={() =>
-								selected ? closePanel() : activatePanel(panel.id)
-							}
-						>
-							<Icon />
-						</button>
-					);
-				})}
-				{activePanelId && (
-					<button
-						type='button'
-						className='ui-icon-button auxiliary-close-button'
-						data-variant='ghost'
-						aria-label={t('Close')}
-						title={t('Close')}
-						onClick={closePanel}
-					>
-						<CloseIcon />
-					</button>
-				)}
-			</div>
-
 			<ResizablePanel
 				direction='horizontal'
 				alignment='start'

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 export const RINSPACE_AGENT_MAX_TOOL_CALLS = 32;
+export const RINSPACE_AGENT_MAX_OUTPUT_TOKENS = 393_216;
+export const RINSPACE_AGENT_MAX_REPLY_BYTES = 4 * 1024 * 1024;
 
 export const RINSPACE_AGENT_TOOL_NAMES = [
 	'list_project_files',

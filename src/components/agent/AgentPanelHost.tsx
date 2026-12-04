@@ -6,7 +6,7 @@ import { useProperties } from '../../hooks/useProperties';
 import { pluginRegistry } from '../../plugins/PluginRegistry';
 import type { HostContext } from '../../workspace/contracts';
 import AuxiliaryPanelPortal from '../auxiliary/AuxiliaryPanelPortal';
-import { ChatIcon } from '../common/Icons';
+import { AgentIcon } from '../common/Icons';
 
 interface AgentPanelHostProps {
 	context: HostContext;
@@ -84,8 +84,8 @@ const AgentPanelHost: React.FC<AgentPanelHostProps> = ({
 	return (
 		<AuxiliaryPanelPortal
 			id='agent'
-			label={plugin.name}
-			icon={ChatIcon}
+			label={`${plugin.name} · AI`}
+			icon={AgentIcon}
 			order={10}
 			open={open}
 			onOpenChange={setOpen}
