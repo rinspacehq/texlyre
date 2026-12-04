@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import EditorTabs from '@src/components/editor/EditorTabs';
+import { AuxiliarySidebarProvider } from '@src/contexts/AuxiliarySidebarContext';
 import type { EditorTab } from '@src/types/editorTabs';
 
 const mockSwitch = jest.fn();
@@ -27,7 +28,7 @@ it('does not change the active header while the current draft is still being sav
 	let done!: (value: boolean) => void;
 	const opening = new Promise<boolean>(resolve => { done = resolve; });
 	const navigate = jest.fn(() => opening);
-	render(<EditorTabs onTabSwitch={navigate} />);
+	render(<AuxiliarySidebarProvider><EditorTabs onTabSwitch={navigate} /></AuxiliarySidebarProvider>);
 	fireEvent.click(screen.getByRole('tab', { name: /intro\.tex/ }));
 	expect(navigate).toHaveBeenCalledWith('intro');
 	expect(mockSwitch).not.toHaveBeenCalled();
@@ -37,14 +38,14 @@ it('does not change the active header while the current draft is still being sav
 
 it('preserves the active header when navigation rejects an unsaved draft', async () => {
 	const navigate = jest.fn(async () => false);
-	render(<EditorTabs onTabSwitch={navigate} />);
+	render(<AuxiliarySidebarProvider><EditorTabs onTabSwitch={navigate} /></AuxiliarySidebarProvider>);
 	fireEvent.click(screen.getByRole('tab', { name: /intro\.tex/ }));
 	await waitFor(() => expect(navigate).toHaveBeenCalledWith('intro'));
 	expect(mockSwitch).not.toHaveBeenCalled();
 });
 
 it('keeps standalone tabs functional when no external navigation callback exists', async () => {
-	render(<EditorTabs />);
+	render(<AuxiliarySidebarProvider><EditorTabs /></AuxiliarySidebarProvider>);
 	fireEvent.click(screen.getByRole('tab', { name: /intro\.tex/ }));
 	await waitFor(() => expect(mockSwitch).toHaveBeenCalledWith('intro'));
 });

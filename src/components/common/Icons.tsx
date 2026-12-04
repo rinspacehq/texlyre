@@ -959,6 +959,25 @@ export const CommentIcon: React.FC = () => (
 	</svg>
 );
 
+export const AgentIcon: React.FC = () => (
+	<svg
+		xmlns='http://www.w3.org/2000/svg'
+		width='16'
+		height='16'
+		viewBox='0 0 24 24'
+		fill='none'
+		stroke='currentColor'
+		strokeWidth='2'
+		strokeLinecap='round'
+		strokeLinejoin='round'
+		aria-hidden='true'
+	>
+		<path d='M12 3v4M2 12v4M22 12v4' />
+		<rect x='4' y='7' width='16' height='14' rx='3' />
+		<path d='M9 12v1M15 12v1M9 17h6' />
+	</svg>
+);
+
 export const ChatIcon: React.FC = () => (
 	<svg
 		xmlns='http://www.w3.org/2000/svg'

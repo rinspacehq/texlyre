@@ -1202,16 +1202,16 @@ async function apiResponse(repository, agentFixture, request, url) {
 	return null;
 }
 
-async function openAgentFromRail(client, interceptionErrors, requests, requestOffset, previousDocument) {
+async function openAgentFromToolbar(client, interceptionErrors, requests, requestOffset, previousDocument) {
 	const deadline = Date.now() + timeoutMs;
-	const selector = '[role="tab"][aria-controls="auxiliary-panel-agent"]';
+	const selector = 'button[aria-controls="auxiliary-panel-agent"]';
 	while (Date.now() < deadline) {
 		if (interceptionErrors.length) throw new Error(interceptionErrors.join('\n'));
 		const entry = await evaluate(client, `(() => {
 			const tab = document.querySelector(${JSON.stringify(selector)});
 			return tab && {
 				documentTime: performance.timeOrigin,
-				selected: tab.getAttribute('aria-selected'),
+				selected: tab.getAttribute('aria-expanded'),
 				mounted: Boolean(document.querySelector('section[data-role="agent"]')),
 			};
 		})()`).catch(() => null);
@@ -1226,13 +1226,13 @@ async function openAgentFromRail(client, interceptionErrors, requests, requestOf
 		}
 		await wait(100);
 	}
-	throw new Error('The editor did not display a closed Agent entry in the activity rail');
+	throw new Error('The editor did not display a closed Agent entry in the editor toolbar');
 }
 
 async function reloadAndOpenAgent(client, interceptionErrors, requests, requestOffset) {
 	const previousDocument = await evaluate(client, 'performance.timeOrigin');
 	await client.send('Page.reload', { ignoreCache: true });
-	await openAgentFromRail(client, interceptionErrors, requests, requestOffset, previousDocument);
+	await openAgentFromToolbar(client, interceptionErrors, requests, requestOffset, previousDocument);
 }
 
 async function waitForManagedProject(
@@ -1246,7 +1246,7 @@ async function waitForManagedProject(
 	const targetUrl = `https://rinspace.com/editor/?mode=managed&owner=${scenario.owner}&repository=${scenario.repository}`;
 	const previousDocument = await evaluate(client, 'performance.timeOrigin');
 	await client.send('Page.navigate', { url: targetUrl });
-	await openAgentFromRail(client, interceptionErrors, requests, requestOffset, previousDocument);
+	await openAgentFromToolbar(client, interceptionErrors, requests, requestOffset, previousDocument);
 	const deadline = Date.now() + timeoutMs;
 	let pageState;
 	while (Date.now() < deadline) {

@@ -150,17 +150,21 @@ test('accepts only the bounded backend Agent configuration contract', async () =
 			enabled: true,
 			model: 'managed-model',
 			maxIterations: 128,
-			maxOutputTokens: 4096,
+			maxOutputTokens: 393_216,
 			maxGoodness: 1_000_000_000_000,
 		}),
 	);
 	await expect(loadRinspaceAgentConfig()).resolves.toMatchObject({
 		enabled: true,
 		maxIterations: 128,
-		maxOutputTokens: 4096,
+		maxOutputTokens: 393_216,
 	});
 
+	(fetch as jest.Mock).mockResolvedValueOnce(response({ enabled: true, model: 'deepseek-flash', maxIterations: 24, maxOutputTokens: 14096, maxGoodness: 50 }));
+	await expect(loadRinspaceAgentConfig()).resolves.toMatchObject({ maxOutputTokens: 14096 });
+
 	for (const invalid of [
+		{ enabled: true, model: 'managed-model', maxIterations: 12, maxOutputTokens: 393_217, maxGoodness: 100 },
 		{
 			enabled: true,
 			model: '',
