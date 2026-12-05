@@ -260,14 +260,17 @@ test('surfaces policy failures and marks temporary failures for an idempotent re
 	for (const [status, body, message] of [
 		[401, '{"code":"UNAUTHENTICATED"}', '登录状态已失效，请重新登录。'],
 		[402, '{}', '琳任务执行失败 (402)'],
-		[429, '{"code":"POLICY_LIMIT"}', '当前账号已达到琳的使用限制，请稍后再试。'],
+		[429, '{"code":"POLICY_LIMIT"}', '本次任务已达到使用上限，请检查琳的使用策略。'],
+		[402, '{"code":"INSUFFICIENT_BALANCE"}', '善功余额不足，暂时无法继续。'],
+		[429, '{"code":"DAILY_LIMIT"}', '今日琳的使用额度已用完，请明天再试。'],
+		[429, '{"code":"TASK_BUDGET_LIMIT"}', '本次任务的善功预算已用完，请开始新任务。'],
 	] as const) {
 		(fetch as jest.Mock).mockResolvedValueOnce(response(body, status));
 		await expect(collect(new RinspaceAgentModel('run-1'))).rejects.toThrow(
 			message,
 		);
 	}
-	expect(fetch).toHaveBeenCalledTimes(3);
+	expect(fetch).toHaveBeenCalledTimes(6);
 
 	(fetch as jest.Mock).mockResolvedValueOnce(response('{}', 503));
 	await expect(collect(new RinspaceAgentModel('run-1'))).resolves.toEqual([
@@ -303,7 +306,7 @@ test('surfaces policy failures and marks temporary failures for an idempotent re
 			errorRetryable: true,
 		},
 	]);
-	expect(fetch).toHaveBeenCalledTimes(6);
+	expect(fetch).toHaveBeenCalledTimes(9);
 });
 
 
