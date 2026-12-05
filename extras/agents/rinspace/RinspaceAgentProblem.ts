@@ -7,7 +7,11 @@ const BODY_LIMIT = 4096;
 const messages: Partial<Record<string, string>> = {
 	UNAUTHENTICATED: '登录状态已失效，请重新登录。',
 	PERMISSION_DENIED: '当前账号没有执行此操作的权限。',
-	POLICY_LIMIT: '当前账号已达到琳的使用限制，请稍后再试。',
+	INSUFFICIENT_BALANCE: '善功余额不足，暂时无法继续。',
+	DAILY_LIMIT: '今日琳的使用额度已用完，请明天再试。',
+	TASK_BUDGET_LIMIT: '本次任务的善功预算已用完，请开始新任务。',
+	POLICY_LIMIT: '本次任务已达到使用上限，请检查琳的使用策略。',
+	SERVICE_PAUSED: '琳暂时关闭，请稍后再试。',
 	DEPENDENCY_UNAVAILABLE: '琳暂时不可用，请稍后再试。',
 	IDEMPOTENCY_CONFLICT: '任务状态已变化，请刷新后重试。',
 };
