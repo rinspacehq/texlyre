@@ -6,6 +6,12 @@ import {
 	RINSPACE_AGENT_SYSTEM_PROMPT,
 } from '@extras/agents/rinspace/RinspaceAgentRuntime';
 
+import { loadRinspaceSession } from '@extras/workspace/rinspace/RinspaceSession';
+
+jest.mock('@extras/workspace/rinspace/RinspaceSession', () => ({
+	loadRinspaceSession: jest.fn(async () => ({ status: 'authenticated' })),
+}));
+
 jest.mock('@rinspacehq/cline-embed', () => ({
 	AgentRuntime: jest.fn(),
 	createTool: jest.fn(),
@@ -20,6 +26,7 @@ const response = (body: unknown, status = 200) =>
 
 beforeEach(() => {
 	global.fetch = jest.fn();
+	jest.mocked(loadRinspaceSession).mockClear();
 });
 
 test('uses a nonempty project-only prompt with the closed execution boundary', () => {
@@ -298,4 +305,30 @@ test('does not treat a failed recovery response as a resumable run', async () =>
 	await expect(loadRinspaceAgentRun('run-1', 'project-1')).rejects.toThrow(
 		'登录状态已失效，请重新登录。',
 	);
+});
+
+
+test.each(['config', 'recover'])('restores the native session before Agent %s reads and never requests with expired credentials', async (operation) => {
+	const signal = new AbortController().signal;
+	const failure = new Error('Native refresh unavailable');
+	jest.mocked(loadRinspaceSession).mockRejectedValueOnce(failure);
+	const request = operation === 'config'
+		? loadRinspaceAgentConfig(signal)
+		: loadRinspaceAgentRun('run-1', 'project-1', signal);
+	await expect(request).rejects.toBe(failure);
+	expect(loadRinspaceSession).toHaveBeenCalledWith(fetch, signal);
+	expect(fetch).not.toHaveBeenCalled();
+});
+
+test.each(['config', 'recover'])('cancels Agent %s reads when a caller closes during session restoration', async (operation) => {
+	const abort = new AbortController();
+	jest.mocked(loadRinspaceSession).mockImplementationOnce(async () => {
+		abort.abort();
+		return { status: 'authenticated' } as Awaited<ReturnType<typeof loadRinspaceSession>>;
+	});
+	const request = operation === 'config'
+		? loadRinspaceAgentConfig(abort.signal)
+		: loadRinspaceAgentRun('run-1', 'project-1', abort.signal);
+	await expect(request).rejects.toThrow();
+	expect(fetch).not.toHaveBeenCalled();
 });
