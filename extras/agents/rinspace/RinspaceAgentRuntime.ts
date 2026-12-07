@@ -298,6 +298,8 @@ function addUsage(base: AgentUsage, current: AgentUsage): AgentUsage {
 export async function loadRinspaceAgentConfig(
 	signal?: AbortSignal,
 ): Promise<RinspaceAgentConfig> {
+	await loadRinspaceSession(fetch, signal);
+	signal?.throwIfAborted();
 	const response = await fetch('/rinspace/api/editor/v1/agent/config', {
 		credentials: 'include',
 		cache: 'no-store',
@@ -313,6 +315,8 @@ export async function loadRinspaceAgentRun(
 	projectId: string,
 	signal?: AbortSignal,
 ): Promise<RinspaceAgentRunProjection> {
+	await loadRinspaceSession(fetch, signal);
+	signal?.throwIfAborted();
 	const response = await fetch(
 		`/rinspace/api/editor/v1/agent/runs/${encodeURIComponent(runId)}`,
 		{

@@ -73,7 +73,7 @@ const isProbablyStaleLargeContent = (content: string | ArrayBuffer): boolean =>
 	content instanceof ArrayBuffer &&
 	(content.byteLength > MAX_SAFE_MARKDOWN_BYTES || looksBinary(content));
 
-const MilkdownViewer: React.FC<ViewerProps> = ({
+const MilkdownDocumentViewer: React.FC<ViewerProps> = ({
 	content,
 	fileName,
 	fileId,
@@ -532,5 +532,15 @@ const MilkdownViewer: React.FC<ViewerProps> = ({
 		</div>
 	);
 };
+
+// A file switch must not mount a new editor with the previous file's state.
+// Key the entire document owner, including draft identity, save closures and
+// editor refs, rather than only the inner CodeMirror/ProseMirror component.
+const MilkdownViewer: React.FC<ViewerProps> = (props) => (
+	<MilkdownDocumentViewer
+		key={`${fileStoreService.getCurrentProjectId() ?? ''}:${props.fileId ?? props.fileName}`}
+		{...props}
+	/>
+);
 
 export default MilkdownViewer;
