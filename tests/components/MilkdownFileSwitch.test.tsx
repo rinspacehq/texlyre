@@ -40,15 +40,15 @@ test('isolates file-switch initialization and retains each unsaved draft instead
 	const catalogText = '# Book\n\n- chapters/algebra.md\n';
 	const catalog = { fileId: 'catalog', fileName: 'main.md', content: browserBytes(catalogText) };
 	const view = render(<MilkdownViewer {...article} />);
-	await screen.findByDisplayValue(articleText);
+	await waitFor(() => expect(screen.getByLabelText('source')).toHaveValue(articleText));
 	fireEvent.change(screen.getByLabelText('source'), { target: { value: '# Article\nMy unsaved draft' } });
 	view.rerender(<MilkdownViewer {...catalog} />);
-	await screen.findByDisplayValue(catalogText);
+	await waitFor(() => expect(screen.getByLabelText('source')).toHaveValue(catalogText));
 	expect(mockMounts.filter(value => value.fileId === 'catalog').length).toBeGreaterThan(0);
 	expect(mockMounts.filter(value => value.fileId === 'catalog').every(value => value.markdown === catalogText)).toBe(true);
 	fireEvent.change(screen.getByLabelText('source'), { target: { value: catalogText + '\nBook note' } });
 	view.rerender(<MilkdownViewer {...article} />);
-	await screen.findByDisplayValue('# Article\nMy unsaved draft');
+	await waitFor(() => expect(screen.getByLabelText('source')).toHaveValue('# Article\nMy unsaved draft'));
 	expect([...new Set(mockMounts.filter(value => value.fileId === 'article').map(value => value.markdown))]).toEqual([articleText, '# Article\nMy unsaved draft']);
 	await waitFor(() => expect(editorDraftService.peek({ projectId: 'switch-project', fileId: 'catalog' })?.document.toString()).toBe(catalogText + '\nBook note'));
 });
