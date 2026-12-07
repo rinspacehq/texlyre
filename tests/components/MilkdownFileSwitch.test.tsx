@@ -16,6 +16,8 @@ jest.mock('@src/services/HostFileEditorService', () => ({ hostFileEditorService:
 jest.mock('@extras/viewers/milkdown/imageResolver', () => ({ createImageResolver: () => ({ dispose: () => {} }) }));
 jest.mock('@extras/viewers/milkdown/toolbar/pasteUpload', () => ({ createMilkdownPasteHandler: () => undefined }));
 jest.mock('@extras/viewers/milkdown/settings', () => ({ getEnabledMilkdownPluginIds: () => new Set() }));
+jest.mock('@extras/viewers/milkdown/MilkdownViewerPlugin', () => ({ PLUGIN_NAME: 'Markdown', PLUGIN_VERSION: 'test' }));
+jest.mock('@extras/viewers/milkdown/milkdownSetup', () => ({ readMarkdown: jest.fn(), applyMarkdownHostEdits: jest.fn() }));
 jest.mock('@extras/viewers/milkdown/MilkdownEditor', () => () => null);
 jest.mock('@extras/viewers/milkdown/MarkdownBookFiles', () => ({ readMarkdownBook: () => Promise.reject(new Error('not a book')) }));
 jest.mock('@extras/viewers/milkdown/MilkdownTextPane', () => ({ __esModule: true, default: (props: { fileId: string; markdown: string; onChange: (text: string) => void; registerView: (read: () => string) => void }) => {
@@ -30,17 +32,19 @@ jest.mock('@extras/viewers/milkdown/MilkdownTextPane', () => ({ __esModule: true
 beforeEach(() => { mockMounts.length = 0; for (const fileId of ['article', 'catalog']) editorDraftService.discard({ projectId: 'switch-project', fileId }); });
 
 test('isolates file-switch initialization and retains each unsaved draft instead of leaking the previous document', async () => {
-	const article = { fileId: 'article', fileName: 'article.md', content: '# Article\nOriginal' };
-	const catalog = { fileId: 'catalog', fileName: 'main.md', content: '# Book\n\n- chapters/algebra.md\n' };
+	const articleText = '# Article\nOriginal';
+	const article = { fileId: 'article', fileName: 'article.md', content: new TextEncoder().encode(articleText).buffer as ArrayBuffer };
+	const catalogText = '# Book\n\n- chapters/algebra.md\n';
+	const catalog = { fileId: 'catalog', fileName: 'main.md', content: new TextEncoder().encode(catalogText).buffer as ArrayBuffer };
 	const view = render(<MilkdownViewer {...article} />);
-	await screen.findByDisplayValue(article.content);
+	await screen.findByDisplayValue(articleText);
 	fireEvent.change(screen.getByLabelText('source'), { target: { value: '# Article\nMy unsaved draft' } });
 	view.rerender(<MilkdownViewer {...catalog} />);
-	await screen.findByDisplayValue(catalog.content);
-	expect(mockMounts.filter(value => value.fileId === 'catalog')).toEqual([{ fileId: 'catalog', markdown: catalog.content }]);
-	fireEvent.change(screen.getByLabelText('source'), { target: { value: catalog.content + '\nBook note' } });
+	await screen.findByDisplayValue(catalogText);
+	expect(mockMounts.filter(value => value.fileId === 'catalog')).toEqual([{ fileId: 'catalog', markdown: catalogText }]);
+	fireEvent.change(screen.getByLabelText('source'), { target: { value: catalogText + '\nBook note' } });
 	view.rerender(<MilkdownViewer {...article} />);
 	await screen.findByDisplayValue('# Article\nMy unsaved draft');
-	expect(mockMounts.filter(value => value.fileId === 'article').map(value => value.markdown)).toEqual([article.content, '# Article\nMy unsaved draft']);
-	await waitFor(() => expect(editorDraftService.peek({ projectId: 'switch-project', fileId: 'catalog' })?.document.toString()).toBe(catalog.content + '\nBook note'));
+	expect(mockMounts.filter(value => value.fileId === 'article').map(value => value.markdown)).toEqual([articleText, '# Article\nMy unsaved draft']);
+	await waitFor(() => expect(editorDraftService.peek({ projectId: 'switch-project', fileId: 'catalog' })?.document.toString()).toBe(catalogText + '\nBook note'));
 });
