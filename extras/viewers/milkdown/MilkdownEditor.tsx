@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type React from 'react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { imageBlock } from '@milkdown/crepe/feature/image-block';
 import { MilkdownProvider } from '@milkdown/react';
 import { editorViewCtx, editorViewOptionsCtx, remarkStringifyOptionsCtx, type Editor } from '@milkdown/kit/core';
 import type { MilkdownPlugin } from '@milkdown/kit/ctx';
@@ -12,9 +11,6 @@ import { DocumentEditor, type DocumentEditorHandle } from '@rinspacehq/markdown-
 import '@rinspacehq/markdown-writer/writer.css';
 
 import { t } from '@/i18n';
-import { fileStoreService } from '@/services/FileStoreService';
-import { getRelativePath } from '@/utils/fileUtils';
-import { createImageResolver } from './imageResolver';
 import { projectImageAttributes } from './plugins/imageAttributes';
 import type { HighlightTheme } from '@/types/editor';
 import { resolveHighlightTheme } from '@/extensions/codemirror/HighlightThemeExtension';
@@ -44,32 +40,9 @@ const SharedFileEditor: React.FC<Props> = props => {
 	const root = useRef<HTMLDivElement>(null);
 	const current = useRef(props);
 	useLayoutEffect(() => { current.current = props; }, [props]);
-	const [images] = useState(() => createImageResolver(props.getCurrentFilePath));
-	useEffect(() => () => images.dispose(), [images]);
 	const [editor, setEditor] = useState<Editor>();
 	const [error, setError] = useState('');
 	const configure = useCallback((crepe: Parameters<NonNullable<React.ComponentProps<typeof DocumentEditor>['configure']>>[0]) => {
-		crepe.addFeature(imageBlock, {
-			proxyDomURL: images.resolve,
-			onUpload: async file => {
-				const projectId = fileStoreService.getCurrentProjectId();
-				const path = current.current.getCurrentFilePath();
-				if (!projectId || !current.current.editable || !file.type.startsWith('image/'))
-					throw new Error(t('The file was not saved in browser storage'));
-				const content = await file.arrayBuffer();
-				if (fileStoreService.getCurrentProjectId() !== projectId || !current.current.editable ||
-					current.current.getCurrentFilePath() !== path) throw new Error(t('Workspace changed'));
-				const id = crypto.randomUUID();
-				const extension = file.name.match(/\.[a-zA-Z0-9]{1,8}$/)?.[0] || '';
-				const assetPath = `/assets/images/${id}${extension}`;
-				const result = await fileStoreService.createFileIfAbsent({ id, path: assetPath,
-					name: assetPath.split('/').pop()!, type: 'file', content, isBinary: true,
-					mimeType: file.type, size: file.size, lastModified: Date.now() });
-				if (result.status !== 'created' || fileStoreService.getCurrentProjectId() !== projectId)
-					throw new Error(t('Workspace changed'));
-				return getRelativePath(path, assetPath);
-			},
-		});
 		crepe.editor.use(remarkFrontmatterPlugin).use(frontmatterSchema).use(projectImageAttributes);
 		for (const plugin of current.current.plugins ?? []) crepe.editor.use(plugin);
 		crepe.editor.config(ctx => {
@@ -85,7 +58,7 @@ const SharedFileEditor: React.FC<Props> = props => {
 				handleClick: createLinkClickHandler(() => current.current.getCurrentFilePath()),
 			}));
 		});
-	}, [images]);
+	}, []);
 	useEffect(() => {
 		const element = root.current;
 		if (!element || !editor) return;
