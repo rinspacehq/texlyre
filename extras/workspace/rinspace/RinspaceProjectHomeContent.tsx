@@ -157,9 +157,30 @@ const RinspaceProjectHomeContent: React.FC<Props> = ({
 			</section>
 		);
 
+	const closeCreation = () => {
+		const url = new URL(window.location.href);
+		for (const key of ['create', 'format', 'worksFolderId', 'legacyDraftRef']) url.searchParams.delete(key);
+		window.history.replaceState(null, '', url);
+		onCloseCreate?.();
+	};
+
 	const openCreatedProject = async (operation: ProjectCreationOperation) => {
 		if (!operation.openIntent) throw new Error(t('Project is not ready'));
 		const intent = operation.openIntent;
+		const folderId = new URLSearchParams(window.location.search).get('worksFolderId');
+		if (folderId) {
+			const { loadRinspaceSession } = await import('./RinspaceSession');
+			const session = await loadRinspaceSession();
+			const response = await fetch(`/rinspace/api/works/${encodeURIComponent(operation.contentId)}/folder`, {
+				method: 'PUT', credentials: 'include',
+				headers: { 'Content-Type': 'application/json', 'X-Rinspace-CSRF': session.csrfToken },
+				body: JSON.stringify({ folderId }),
+			});
+			if (!response.ok) throw new Error(t('Project was created, but its folder could not be updated. Retry opening it.'));
+		}
+		const url = new URL(window.location.href);
+		for (const key of ['create', 'format', 'worksFolderId']) url.searchParams.delete(key);
+		window.history.replaceState(null, '', url);
 		await onOpenProject({
 			id: operation.contentId,
 			name: operation.title,
@@ -210,13 +231,13 @@ const RinspaceProjectHomeContent: React.FC<Props> = ({
 			/>
 			<Modal
 				isOpen={createRequested}
-				onClose={() => onCloseCreate?.()}
+				onClose={closeCreation}
 				title={t('Create New Project')}
 				size='large'
 				closeOnClickOutside={false}
 			>
 				<RinspaceProjectCreate
-					onClose={() => onCloseCreate?.()}
+					onClose={closeCreation}
 					onOpen={openCreatedProject}
 				/>
 			</Modal>

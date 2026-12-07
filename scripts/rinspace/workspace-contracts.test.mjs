@@ -49,6 +49,14 @@ test('optional project home source stays independent of host and has one owner',
 	assert.equal(registry.getExtensions().host, undefined);
 	assert.throws(() => registry.register(extension('other', { projectHome })), /already provided/);
 });
+test('optional authoring toolbar has one owner and does not require product identity', () => {
+	const registry = new WorkspaceExtensionRegistry();
+	const editorToolbar = () => null;
+	registry.register(extension('authoring', { editorToolbar }));
+	assert.equal(registry.getExtensions().editorToolbar, editorToolbar);
+	assert.equal(registry.getExtensions().host, undefined);
+	assert.throws(() => registry.register(extension('other', { editorToolbar })), /already provided/);
+});
 test('conflicting registration is atomic and cannot replace the host', () => {
 	const registry = new WorkspaceExtensionRegistry();
 	registry.register(extension('existing', { host }));

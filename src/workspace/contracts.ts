@@ -105,6 +105,8 @@ export interface WorkspaceProjectCatalog {
 export interface ProjectHomeSource {
 	readonly id: string;
 	readonly label: string;
+	/** An explicit host creation link may select this source and open its form. */
+	getStartupCreateRequest?(): boolean;
 	isEnabled(): boolean;
 	subscribe(listener: () => void): () => void;
 	readonly Sidebar: ComponentType<{ searchQuery: string; onSearch(query: string): void; onCreate(): void; onRefresh(): void; onOpenProject(project: WorkspaceCatalogProject): Promise<void> }>;
@@ -232,6 +234,8 @@ export interface AssetPwaConfiguration {
 }
 
 export interface WorkspaceExtensions {
+	/** Optional host actions in the file-tab toolbar; no product types in core. */
+	readonly editorToolbar?: ComponentType<{ projectId?: string }>;
 	/** Optional host UI preference; unrelated to identity, projects or layout. */
 	readonly theme?: {
 		getPreference(): 'light' | 'dark' | 'system' | undefined;

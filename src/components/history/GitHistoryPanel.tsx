@@ -8,6 +8,7 @@ import type { SecretsContextType } from '../../contexts/SecretsContext';
 import { useAuth } from '../../hooks/useAuth';
 import { useProperties } from '../../hooks/useProperties';
 import { useSecrets } from '../../hooks/useSecrets';
+import { saveProjectEditorDrafts } from '../../services/EditorFileSaveService';
 import {
 	gitService,
 	type GitBranch,
@@ -326,6 +327,7 @@ const GitHistoryPanel: React.FC<GitHistoryPanelProps> = ({
 		setError(null);
 		setNotice(null);
 		try {
+			await saveProjectEditorDrafts(projectId);
 			const oid = await gitService.commit(projectId, message, user);
 			setMessage('');
 			setNotice(t('Saved version {hash}.', { hash: shortGitOid(oid) }));

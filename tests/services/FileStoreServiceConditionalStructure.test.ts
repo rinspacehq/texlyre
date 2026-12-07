@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { deleteDB } from 'idb';
+import { serialize, deserialize } from 'node:v8';
 
 import { FileStoreService } from '@src/services/FileStoreService';
 import { fileHandlerService } from '@src/services/FileHandlerService';
@@ -161,4 +162,14 @@ test('rolls the browser tombstone back when a native deletion fails', async () =
 		isDeleted: false,
 		content: 'do not lose',
 	});
+});
+
+test('conditionally imports a binary asset without overwriting a competing image', async () => {
+	jest.spyOn(global, 'structuredClone').mockImplementation(value => deserialize(serialize(value)));
+	const bytes = new Uint8Array([137, 80, 78, 71, 0, 1, 2]).buffer;
+	const asset: FileNode = { id: 'image-asset', path: '/assets/images/image.png', name: 'image.png', type: 'file', content: bytes, isBinary: true, mimeType: 'image/png', lastModified: 1 };
+	expect((await first.createFileIfAbsent(asset)).status).toBe('created');
+	expect((await second.createFileIfAbsent({ ...asset, id: 'competing', content: new Uint8Array([9]).buffer })).status).toBe('conflict');
+	expect(new Uint8Array((await first.getFileByPath('/assets/images/image.png'))?.content as ArrayBuffer)).toEqual(new Uint8Array(bytes));
+	await expect(first.createTextFileIfAbsent({ ...asset, path: '/binary.txt' })).rejects.toThrow('Only UTF-8');
 });

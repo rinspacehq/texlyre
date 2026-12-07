@@ -1423,10 +1423,17 @@ export class FileStoreService {
 	}
 
 	async createTextFileIfAbsent(file: FileNode): Promise<ConditionalFileCreate> {
-		if (!this.db) await this.initialize();
 		if (file.type !== 'file' || this.textContent(file) === null) {
 			throw new Error(t('Only UTF-8 text files can be created conditionally'));
 		}
+		return this.createFileIfAbsent(file);
+	}
+
+	/** Preserve an existing project asset, including binary images, on collision. */
+	async createFileIfAbsent(file: FileNode): Promise<ConditionalFileCreate> {
+		if (!this.db) await this.initialize();
+		if (file.type !== 'file' || (typeof file.content !== 'string' && !(file.content instanceof ArrayBuffer)))
+			throw new Error(t('The file was not saved in browser storage'));
 		await quotaService.ensureSpace(this.getContentSize(file));
 		const db = this.requireDb();
 		const projectId = this.projectId;
@@ -1436,43 +1443,40 @@ export class FileStoreService {
 			const index = store.index('path');
 			try {
 				const parts = file.path.split('/').filter(Boolean);
-				let parentPath = '';
-				for (const part of parts.slice(0, -1)) {
-					parentPath += `/${part}`;
-					const entries = await index.getAll(parentPath) as FileNode[];
-					const active = entries.filter((entry) => !entry.isDeleted);
-					if (active.length > 1 || active.some((entry) => entry.type !== 'directory')) {
-						await tx.done;
-						return null;
-					}
-					if (active.length === 0) {
-						const deletedDirectory = entries.find((entry) => entry.type === 'directory');
-						await store.put({
-							...(deletedDirectory ?? {}),
-							id: deletedDirectory?.id ?? nanoid(),
-							name: part,
-							path: parentPath,
-							type: 'directory',
-							lastModified: Date.now(),
-							size: 0,
-							isDeleted: false,
-							content: undefined,
-						});
-					}
-				}
-				const targetEntries = await index.getAll(file.path) as FileNode[];
-				if (targetEntries.some((entry) => !entry.isDeleted)) {
+				const parentPaths = parts.slice(0, -1).map((_, index) => `/${parts.slice(0, index + 1).join('/')}`);
+				// Queue all IndexedDB reads together. No unrelated async operation may
+				// let this read/write transaction finish before its conditional writes.
+				const [entriesByPath, occupiedId] = await Promise.all([
+					Promise.all([...parentPaths, file.path].map(path => index.getAll(path) as Promise<FileNode[]>)),
+					store.get(file.id),
+				]);
+				const targetEntries = entriesByPath[parentPaths.length];
+				if ((occupiedId && occupiedId.path !== file.path) || targetEntries.some(entry => !entry.isDeleted) ||
+					entriesByPath.slice(0, -1).some(entries => {
+						const active = entries.filter(entry => !entry.isDeleted);
+						return active.length > 1 || active.some(entry => entry.type !== 'directory');
+					})) {
 					await tx.done;
 					return null;
 				}
-				const deleted = targetEntries.find((entry) => entry.type === 'file');
+				const writes: Promise<unknown>[] = [];
+				parentPaths.forEach((path, index) => {
+					const entries = entriesByPath[index];
+					if (entries.some(entry => !entry.isDeleted)) return;
+					const deletedDirectory = entries.find(entry => entry.type === 'directory');
+					writes.push(store.put({
+						...(deletedDirectory ?? {}), id: deletedDirectory?.id ?? nanoid(),
+						name: parts[index], path, type: 'directory', lastModified: Date.now(),
+						size: 0, isDeleted: false, content: undefined,
+					}));
+				});
+				const deleted = targetEntries.find(entry => entry.type === 'file');
 				const next: FileNode = {
-					...file,
-					id: deleted?.id ?? file.id,
-					isDeleted: false,
+					...file, id: deleted?.id ?? file.id, isDeleted: false,
 					createdAt: deleted?.createdAt ?? file.createdAt ?? file.lastModified,
 				};
-				await store.put(next);
+				writes.push(store.put(next));
+				await Promise.all(writes);
 				await tx.done;
 				this.assertDeletionScope(db, projectId);
 				return next;

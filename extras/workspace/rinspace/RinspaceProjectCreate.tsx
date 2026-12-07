@@ -62,9 +62,11 @@ interface SavedDraft {
 }
 
 function initialIntent(): ProjectCreationIntent {
+	const query = new URLSearchParams(window.location.search);
+	const sourceFormat = query.get('format');
 	return {
-		kind: 'article',
-		sourceFormat: 'latex',
+		kind: query.get('create') === 'book' ? 'book' : 'article',
+		sourceFormat: sourceFormat === 'markdown' || sourceFormat === 'typst' ? sourceFormat : 'latex',
 		title: '',
 		excerpt: '',
 		visibility: 'private',

@@ -103,3 +103,27 @@ it('bounds clean history without evicting any unsaved draft', () => {
 	expect(cache.peek(main)?.document.toString()).toBe('unsaved');
 	expect(cache.peek(main)?.dirty).toBe(true);
 });
+
+it('shares rich-editor text across chapter and source-view switches without stale CodeMirror undo', () => {
+	const cache = new EditorDraftService(new EventTarget());
+	cache.open(main, 'original', false);
+	cache.record(main, text('original'), EditorSelection.single(8), { oldSourceUndo: true });
+	cache.recordText(main, '中文 $x^2$\n\n$$\nx+y\n$$');
+	cache.open({ ...main, fileId: 'second-chapter' }, 'second chapter', false);
+	const { draft } = cache.open(main, 'original', false);
+	expect(draft.document.toString()).toBe('中文 $x^2$\n\n$$\nx+y\n$$');
+	expect(draft.history).toBeUndefined();
+	expect(draft.dirty).toBe(true);
+	expect(cache.listDirty('other-project')).toEqual([]);
+	expect(cache.listDirty(main.projectId).map(value => value.fileId)).toEqual(['main']);
+});
+
+it('retains an intentionally empty visual draft and marks only the saved version clean', () => {
+	const cache = new EditorDraftService(new EventTarget());
+	cache.open(main, 'original', false);
+	cache.recordText(main, '');
+	expect(cache.open(main, 'original', false).draft.document.toString()).toBe('');
+	expect(cache.listDirty(main.projectId)).toHaveLength(1);
+	cache.markSaved(main, '');
+	expect(cache.listDirty(main.projectId)).toEqual([]);
+});

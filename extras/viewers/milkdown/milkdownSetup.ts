@@ -1,4 +1,5 @@
 // extras/viewers/milkdown/milkdownSetup.ts
+import { t } from '@/i18n';
 import {
 	Editor,
 	rootCtx,
@@ -13,7 +14,7 @@ import { commonmark } from '@milkdown/kit/preset/commonmark';
 import { gfm } from '@milkdown/kit/preset/gfm';
 import { history } from '@milkdown/kit/plugin/history';
 import { closeHistory } from '@milkdown/kit/prose/history';
-import { listener, listenerCtx } from '@milkdown/kit/plugin/listener';
+import { listener } from '@milkdown/kit/plugin/listener';
 import { tableBlock } from '@milkdown/kit/component/table-block';
 import { listItemBlockComponent } from '@milkdown/kit/component/list-item-block';
 import {
@@ -21,7 +22,8 @@ import {
 	configureLinkTooltip,
 } from '@milkdown/kit/component/link-tooltip';
 import { Slice } from '@milkdown/kit/prose/model';
-import { TextSelection } from '@milkdown/kit/prose/state';
+import { Plugin, TextSelection } from '@milkdown/kit/prose/state';
+import { $prose } from '@milkdown/kit/utils';
 import type { Ctx } from '@milkdown/kit/ctx';
 import type { EditorView } from '@milkdown/kit/prose/view';
 import type { MilkdownPlugin } from '@milkdown/kit/ctx';
@@ -176,19 +178,22 @@ export function configureMilkdownEditor(
 				}));
 			}
 
-			const l = ctx.get(listenerCtx);
-
-			l.markdownUpdated((_ctx, markdown, prevMarkdown) => {
-				if (markdown !== prevMarkdown) {
-					onMarkdownUpdated(markdown);
-				}
-			});
 		})
 		.use(commonmark)
 		.use(remarkFrontmatterPlugin)
 		.use(frontmatterSchema)
 		.use(history)
 		.use(listener)
+		// The listener plugin debounces Markdown events. Capture each transaction
+		// synchronously so immediately switching files cannot discard the last input.
+		.use($prose(ctx => new Plugin({
+			view: () => ({
+				update: (view, previous) => {
+					if (!view.state.doc.eq(previous.doc))
+						onMarkdownUpdated(ctx.get(serializerCtx)(view.state.doc));
+				},
+			}),
+		})))
 		.use(listItemBlockComponent);
 
 	if (isEnabled('code-block')) {
@@ -240,6 +245,7 @@ export function applyMarkdownHostEdits(
 	origin: HostDocumentEditOrigin,
 ): string {
 	const view: EditorView = ctx.get(editorViewCtx);
+	if (view.composing) throw new Error(t('Finish text composition before saving or applying external edits.'));
 	const parser = ctx.get(parserCtx);
 	const current = readMarkdown(ctx);
 	const markdown = applyDocumentTextEdits(current, edits);
