@@ -120,7 +120,7 @@ export default function RinspacePublishToolbar({ projectId, runtime }: Props) {
 		let timer: ReturnType<typeof setTimeout>;
 		const poll = async () => {
 			try {
-				const response = await fetch(`/rinspace/api/content/${encodeURIComponent(project.management!.slug)}/publication-progress`, { credentials: 'include', cache: 'no-store', signal: controller.signal });
+				const response = await fetch(`/api/content/${encodeURIComponent(project.management!.slug)}/publication-progress`, { credentials: 'include', cache: 'no-store', signal: controller.signal });
 				if (response.ok && response.status !== 204) {
 					const value = await response.json() as { state: string; author?: {sourceCommit?: string}; failure?: {message: string} };
 					if (value.author?.sourceCommit === pending.pendingCommit) {
@@ -128,8 +128,8 @@ export default function RinspacePublishToolbar({ projectId, runtime }: Props) {
 							const options = { credentials: 'include' as const, cache: 'no-store' as const, signal: controller.signal };
 							const kind = project.contentType === 'book' ? 'book' : 'article';
 							const [content, pdf] = await Promise.all([
-								fetch(`/rinspace/api/content/${encodeURIComponent(project.management!.slug)}`, options),
-								pending.publicationStatus === 'draft' ? Promise.resolve(null) : fetch(`/rinspace/api/publications/${kind}/${project.management!.contentId}/pdf`, options),
+								fetch(`/api/content/${encodeURIComponent(project.management!.slug)}`, options),
+								pending.publicationStatus === 'draft' ? Promise.resolve(null) : fetch(`/api/publications/${kind}/${project.management!.contentId}/pdf`, options),
 							]);
 							if (content.ok && (!pdf || pdf.ok)) {
 								const detail = await content.json() as { publicationCommit?: string; publicationPending?: boolean };
