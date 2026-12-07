@@ -16,7 +16,7 @@
     "node": "24.13.1",
     "packageManager": "pnpm@10.20.0",
     "lockfile": "pnpm-lock.yaml",
-    "lockfileSha256": "5449046e1897c3f376f27ef72bdd122d3c74d506e5871bffdbb35fd2e3ffa172"
+    "lockfileSha256": "69fcf341da0caaa820b5745822af86161ee798e7cee9a459e95bbf9c341b1fa1"
   },
   "stage": "source-development",
   "productionAccepted": false

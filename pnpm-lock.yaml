@@ -2057,7 +2057,7 @@ packages:
       react: '>=18.3.0 <20'
 
   '@rinspacehq/markdown-writer@https://github.com/rinspacehq/rinspace-editor-markdown/releases/download/v0.3.6/rinspacehq-markdown-writer-0.3.6.tgz':
-    resolution: {tarball: https://github.com/rinspacehq/rinspace-editor-markdown/releases/download/v0.3.6/rinspacehq-markdown-writer-0.3.6.tgz}
+    resolution: {integrity: sha512-+4rr2DA6GYzQAqAtqRV8Y7uF2/azms7siDK+VQkVX3Xs2esmL/AtdxvLNqKVqXv88pW9qxerigq5rkuwpI7UKw==, tarball: https://github.com/rinspacehq/rinspace-editor-markdown/releases/download/v0.3.6/rinspacehq-markdown-writer-0.3.6.tgz}
     version: 0.3.6
     engines: {node: '>=20'}
     hasBin: true
