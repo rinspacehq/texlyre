@@ -75,6 +75,7 @@ const EditorTabs: React.FC<EditorTabsProps> = ({ onTabSwitch, projectId }) => {
 
 	const { headerVisible, setHeaderVisible } = useHeaderVisibility();
 	const { panels } = useAuxiliarySidebar();
+	const HostToolbar = pluginRegistry.getWorkspaceExtensions().editorToolbar;
 
 	const [isDragging, setIsDragging] = useState(false);
 	const [dragOverIndex, setDragOverIndex] = useState<number>(-1);
@@ -506,6 +507,7 @@ const EditorTabs: React.FC<EditorTabsProps> = ({ onTabSwitch, projectId }) => {
 					<ChevronRightIcon />
 				</button>
 
+				{HostToolbar && <HostToolbar projectId={projectId} />}
 				<AuxiliaryPanelToggle panelId='agent' />
 				<button
 					type='button'

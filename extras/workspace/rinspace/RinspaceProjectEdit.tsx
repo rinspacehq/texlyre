@@ -13,18 +13,26 @@ import {
 	updateProject,
 	type BindableTag,
 	type ProjectKind,
+	type ProjectManagementIntent,
+	type ProjectManagementResult,
 } from './RinspaceProjectCreation';
 
 interface Props {
 	project: WorkspaceCatalogProject;
 	onClose(): void;
-	onSaved(): void;
+	onSaved(result: ProjectManagementResult): void | Promise<void>;
+	beforeSave?(input: ProjectManagementIntent, signal: AbortSignal): Promise<Partial<ProjectManagementIntent>>;
+	publishSource?: boolean;
+	onBusyChange?(busy: boolean): void;
 }
 
 const RinspaceProjectEdit: React.FC<Props> = ({
 	project,
 	onClose,
 	onSaved,
+	beforeSave,
+	publishSource,
+	onBusyChange,
 }) => {
 	const management = project.management;
 	const [actorId, setActorId] = useState('');
@@ -50,6 +58,7 @@ const RinspaceProjectEdit: React.FC<Props> = ({
 	const [query, setQuery] = useState('');
 	const [matches, setMatches] = useState<BindableTag[]>([]);
 	const [busy, setBusy] = useState(false);
+	useEffect(() => { onBusyChange?.(busy); }, [busy, onBusyChange]);
 	const [error, setError] = useState('');
 	const kind = (
 		project.contentType === 'book' ? 'book' : 'article'
@@ -111,20 +120,22 @@ const RinspaceProjectEdit: React.FC<Props> = ({
 		setError('');
 		const controller = new AbortController();
 		try {
-			await updateProject(
-				project.id,
-				{
+			const input: ProjectManagementIntent = {
 					title: title.trim(),
 					excerpt: excerpt.trim(),
 					coverRef,
 					sourceVisibility: visibility,
 					publicationStatus,
 					tagIds: selectedTags.map((tag) => tag.id),
-				},
+			};
+			const source = await beforeSave?.(input, controller.signal);
+			const result = await updateProject(
+				project.id,
+				{ ...input, ...source },
 				controller.signal,
 				actorId,
 			);
-			onSaved();
+			await onSaved(result);
 		} catch (cause) {
 			setError(
 				cause instanceof Error
@@ -293,7 +304,9 @@ const RinspaceProjectEdit: React.FC<Props> = ({
 					disabled={busy || !actorId || !title.trim()}
 					onClick={() => void save()}
 				>
-					{busy ? t('Saving...') : t('Save changes')}
+					{busy ? t('Saving...') : publishSource
+						? publicationStatus === 'published' ? t('Publish') : t('Save Draft')
+						: t('Save changes')}
 				</button>
 			</div>
 		</div>

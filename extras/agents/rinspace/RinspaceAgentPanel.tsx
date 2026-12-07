@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { rinspaceAuthoringActivity } from '../../workspace/rinspace/RinspaceAuthoringActivity';
 import type React from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -17,6 +18,7 @@ import { useCollab } from '@/hooks/useCollab';
 import { useExternalTypesetter } from '@/hooks/useExternalTypesetter';
 import { useLaTeX } from '@/hooks/useLaTeX';
 import { useSecrets } from '@/hooks/useSecrets';
+import { saveProjectEditorDrafts } from '@/services/EditorFileSaveService';
 import { useSettings } from '@/hooks/useSettings';
 import { useTypst } from '@/hooks/useTypst';
 import { collabService } from '@/services/CollabService';
@@ -371,26 +373,28 @@ const RinspaceAgentPanel: React.FC<AgentPanelProps> = ({
 				log: '',
 			});
 			try {
-				const file = await fileStoreService.getFileByPath(mainFile, false);
-				if (!file || file.type !== 'file' || file.content === undefined) {
-					throw new Error(`Markdown main file is unavailable: ${mainFile}`);
+				const nodes = await fileStoreService.getAllFiles(false, false, false);
+				const sources = await fileStoreService.getFilesByIds(nodes.filter(file =>
+					file.type === 'file' && (file.path.endsWith('.md') || file.path === mainFile)).map(file => file.id));
+				const files = new Map<string, string>();
+				for (const file of sources) {
+					hostFileEditorService.flush(projectId, file.id);
+					const open = hostFileEditorService.read(projectId, file.id);
+					const draft = editorDraftService.peek({ projectId, fileId: file.id });
+					const live = file.documentId ? await collabService.readDocumentContent(projectId, file.documentId) : undefined;
+					const stored = typeof file.content === 'string' ? file.content
+						: file.content instanceof ArrayBuffer ? new TextDecoder('utf-8', { fatal: true }).decode(file.content) : undefined;
+					const value = open ?? draft?.document.toString() ?? live ?? stored;
+					if (value !== undefined) files.set(file.path.replace(/^\//, ''), value);
 				}
-				const live = file.documentId
-					? await collabService.readDocumentContent(projectId, file.documentId)
-					: undefined;
-				const markdown =
-					live ??
-					(typeof file.content === 'string'
-						? file.content
-						: new TextDecoder('utf-8', { fatal: true }).decode(file.content));
-				const [{ compileMarkdownPreview }, { getEnabledMilkdownPluginIds }] =
+				const [{ compileMarkdownProjectPreview }, { getEnabledMilkdownPluginIds }] =
 					await Promise.all([
 						import('../../viewers/milkdown/compileMarkdownPreview'),
 						import('../../viewers/milkdown/settings'),
 					]);
-				const result = await compileMarkdownPreview(
-					markdown,
-					mainFile,
+				const result = await compileMarkdownProjectPreview(
+					mainFile, files,
+					Boolean(managed?.binding.repositoryFullName?.startsWith('b/')),
 					getEnabledMilkdownPluginIds(getSetting),
 				);
 				const compiled: RinspaceAgentCompileResult = {
@@ -464,12 +468,13 @@ const RinspaceAgentPanel: React.FC<AgentPanelProps> = ({
 		};
 	}, [
 		diagnostics,
+		managed?.binding.repositoryFullName,
+		projectId,
 		external,
 		getSetting,
 		latex,
 		project?.documents,
 		project?.projectMetadata,
-		projectId,
 		typst,
 	]);
 	const toolHost = useMemo<Omit<RinspaceAgentToolHost, 'runId'>>(
@@ -478,9 +483,12 @@ const RinspaceAgentPanel: React.FC<AgentPanelProps> = ({
 			isActive: () => mounted.current,
 			getDocuments: () => toolState.current.documents,
 			getDiagnostics: () => toolState.current.diagnostics,
-			readOpenFileContent: (fileId) =>
-				hostFileEditorService.read(projectId, fileId),
+			readOpenFileContent: (fileId) => {
+				hostFileEditorService.flush(projectId, fileId);
+				return hostFileEditorService.read(projectId, fileId);
+			},
 			prepareOpenFileEdit: async (fileId) => {
+				hostFileEditorService.flush(projectId, fileId);
 				if (hostFileEditorService.read(projectId, fileId) !== undefined) {
 					await autoSaveService.flushPendingSaves(projectId);
 				}
@@ -526,7 +534,7 @@ const RinspaceAgentPanel: React.FC<AgentPanelProps> = ({
 				return deleted;
 			},
 			createGitCommit: async (message) => {
-				await autoSaveService.flushPendingSaves(projectId);
+				await saveProjectEditorDrafts(projectId);
 				return gitService.commit(projectId, message, null);
 			},
 			prepareGitPush: () => gitSyncService.preparePush(projectId, secrets),
@@ -725,7 +733,9 @@ const RinspaceAgentPanel: React.FC<AgentPanelProps> = ({
 		composerRef.current?.focus();
 		let createAbort: AbortController | null = null;
 		let submitted = false;
+		let releaseActivity: (() => void) | undefined;
 		try {
+			releaseActivity = rinspaceAuthoringActivity.acquire(projectId);
 			let active = controllerRef.current;
 			if (!active) {
 				createAbort = new AbortController();
@@ -771,6 +781,7 @@ const RinspaceAgentPanel: React.FC<AgentPanelProps> = ({
 				setError(reason instanceof Error ? reason.message : '琳任务失败');
 			}
 		} finally {
+			releaseActivity?.();
 			if (createAbort && pendingCreateAbort.current === createAbort) {
 				pendingCreateAbort.current = null;
 			}

@@ -31,6 +31,8 @@ module.exports = {
 		'^wasm-latex-tools$': '<rootDir>/tests/mocks/wasm-latex-tools.js',
 		'^mathlive$': '<rootDir>/tests/mocks/mathlive.js',
 		'^@milkdown/(.*)$': '<rootDir>/tests/mocks/milkdown.js',
+		'^@rinspacehq/markdown-writer/document$':
+			'<rootDir>/tests/mocks/markdown-writer-document.cjs',
 		'^katex$': '<rootDir>/tests/mocks/katex.js',
 		'^remark-math$': '<rootDir>/tests/mocks/remark-math.js',
 		'^remark-frontmatter$': '<rootDir>/tests/mocks/remark-frontmatter.js',

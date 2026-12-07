@@ -79,6 +79,14 @@ export interface ProjectManagementIntent {
 	publicationStatus: 'draft' | 'published';
 	coverRef: string;
 	tagIds: string[];
+	sourceCommit?: string;
+}
+
+export interface ProjectManagementResult {
+	repositoryId: string;
+	publicationPending?: boolean;
+	pendingCommit?: string;
+	publicationStatus?: 'draft' | 'published';
 }
 
 export class RinspaceRequestError extends Error {
@@ -464,7 +472,7 @@ export function updateProject(
 	input: ProjectManagementIntent,
 	signal: AbortSignal,
 	actorId?: string,
-): Promise<{ repositoryId: string; publicationPending?: boolean }> {
+): Promise<ProjectManagementResult> {
 	return managementMutation(repositoryId, 'PUT', input, signal, actorId);
 }
 

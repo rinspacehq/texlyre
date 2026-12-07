@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { WorkspacePlugin } from '@/plugins/PluginInterface';
+import { createElement } from 'react';
 import { getStartupIntent } from '@/workspace/RuntimeStartup';
 import { requestResponsiveViewport } from '@/utils/viewportUtils';
 
@@ -12,6 +13,7 @@ import { rinspaceLocale } from './RinspaceLocale';
 import { rinspaceTheme } from './RinspaceTheme';
 import RinspaceProjectHomeContent from './RinspaceProjectHomeContent';
 import RinspaceProjectHomeSidebar from './RinspaceProjectHomeSidebar';
+import RinspacePublishToolbar from './RinspacePublishToolbar';
 
 const integrationAllowed = () => isRinspaceAccountRoute(window.location.search, window.location.origin);
 
@@ -61,6 +63,9 @@ const rinspaceWorkspacePlugin: WorkspacePlugin = {
 		return getRinspaceWorkspaceSettings(rinspaceManagedWorkspaceRuntime);
 	},
 	extensions: {
+		editorToolbar: ({ projectId }) => createElement(RinspacePublishToolbar, {
+			projectId, runtime: rinspaceManagedWorkspaceRuntime,
+		}),
 		theme: rinspaceTheme,
 		locale: rinspaceLocale,
 		host: {
@@ -81,6 +86,11 @@ const rinspaceWorkspacePlugin: WorkspacePlugin = {
 		projectHome: {
 			id: 'rinspace',
 			label: 'Rinspace',
+			getStartupCreateRequest: () => {
+				const query = new URLSearchParams(window.location.search);
+				return integrationAllowed() && ['article', 'book'].includes(query.get('create') ?? '') &&
+					['markdown', 'latex', 'typst'].includes(query.get('format') ?? '');
+			},
 			isEnabled: () => rinspaceProjectCatalog.isEnabled(),
 			subscribe: (listener) => rinspaceProjectCatalog.subscribe(listener),
 			Sidebar: RinspaceProjectHomeSidebar,

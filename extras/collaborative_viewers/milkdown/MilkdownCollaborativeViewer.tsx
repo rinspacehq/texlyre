@@ -125,7 +125,7 @@ const MilkdownCollaborativeViewer: React.FC<CollaborativeViewerProps> = ({
 	const markdownRef = useRef('');
 	const initialMarkdownRef = useRef<string | null>(null);
 	const textPaneInitialMarkdownRef = useRef<string | null>(null);
-	const getTextContentRef = useRef<() => string>(() => '');
+	const getTextContentRef = useRef<() => string | undefined>(() => undefined);
 	const [textPaneVersion, setTextPaneVersion] = useState(0);
 	const propertiesRegistered = useRef(false);
 
@@ -329,7 +329,7 @@ const MilkdownCollaborativeViewer: React.FC<CollaborativeViewerProps> = ({
 
 		if (isTextView) {
 			const fromEditor = getTextContentRef.current();
-			if (fromEditor) return fromEditor;
+			if (fromEditor !== undefined) return fromEditor;
 		}
 
 		return markdownRef.current;

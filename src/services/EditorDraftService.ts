@@ -99,6 +99,29 @@ export class EditorDraftService {
 		}
 	}
 
+	/** Text from a different editor engine must not inherit CodeMirror history. */
+	recordText(identity: EditorFileIdentity, content: string): void {
+		const entry = this.entries.get(EditorDraftService.key(identity));
+		if (!entry || entry.document.toString() === content) return;
+		entry.history = undefined;
+		this.record(identity, Text.of(content.split('\n')),
+			EditorSelection.single(Math.min(entry.selection.main.head, content.length)));
+	}
+
+	listDirty(projectId: string): readonly (Readonly<EditorFileDraft> & EditorFileIdentity)[] {
+		return [...this.entries.values()]
+			.filter(entry => entry.projectId === projectId && entry.dirty)
+			.map(entry => ({ ...entry }));
+	}
+
+	discard(identity: EditorFileIdentity): void {
+		const key = EditorDraftService.key(identity);
+		const entry = this.entries.get(key);
+		if (!entry) return;
+		this.entries.delete(key);
+		this.notify({ ...entry, dirty: false });
+	}
+
 	hasUnsavedChanges(): boolean {
 		return [...this.entries.values()].some(entry => entry.dirty);
 	}

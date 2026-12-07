@@ -1,4 +1,55 @@
 /* extras/viewers/milkdown/styles.css */
+.rinspace-document-editor .rin-markdown-document {
+	flex: 1;
+	min-height: 0;
+	overflow: auto;
+}
+.rinspace-document-editor .milkdown-editor-host {
+	min-height: 100%;
+}
+.rinspace-book-catalog {
+	align-self: stretch;
+	width: 100%;
+	box-sizing: border-box;
+	padding: var(--space-md, 16px);
+	overflow: auto;
+}
+.rinspace-book-catalog > .ui-toolbar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	margin-bottom: 16px;
+}
+.rinspace-book-catalog h2 { font-size: 1.25rem; margin: 0; }
+.rinspace-book-catalog > ol { list-style: none; padding: 0; margin: 0; }
+.rinspace-book-catalog .ui-list-item {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-sm, 8px);
+	min-height: 64px;
+	padding: 8px 12px;
+	border: 1px solid var(--pico-muted-border-color);
+	border-radius: 6px;
+}
+.rinspace-chapter-open {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	flex: 1;
+	min-width: 120px;
+	text-align: start;
+	gap: 4px;
+	height: auto;
+	min-height: 44px;
+	margin: 0;
+	padding: 4px 0;
+	border: 0;
+	background: transparent;
+	color: var(--text-color);
+	box-shadow: none;
+	font: inherit;
+	line-height: 1.4;
+}
 [data-milkdown-root="true"] {
 	height: 100%;
 	min-height: 0;
@@ -229,3 +280,10 @@
 		padding: var(--space-sm) !important;
 	}
 }
+
+.rinspace-draft-comparison { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+.rinspace-draft-comparison pre { white-space: pre-wrap; overflow: auto; max-height: 48vh; padding: 12px; border: 1px solid var(--pico-muted-border-color); }
+
+.rinspace-document-toolbar { display: flex; align-items: center; gap: 4px; }
+.rinspace-document-toolbar > .plugin-toolbar { flex: 1; min-width: 0; }
+.rinspace-quiver-frame { width: 100%; height: min(65vh, 650px); border: 1px solid var(--pico-muted-border-color); }

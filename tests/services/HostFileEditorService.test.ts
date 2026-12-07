@@ -107,3 +107,16 @@ test('keeps continued typing before an external insertion at the caret', () => {
 		unregister(); view.destroy(); parent.remove();
 	}
 });
+
+test('background reads leave pending input alone; explicit collection flushes it', () => {
+	const service = new HostFileEditorService();
+	let value = 'document before formula editing';
+	const flush = jest.fn(() => { value = 'document with committed formula'; });
+	service.registerAdapter('project-1', 'math-file', { read: () => value, flush, apply: () => value });
+	expect(service.read('project-1', 'math-file')).toBe('document before formula editing');
+	expect(flush).not.toHaveBeenCalled();
+	expect(service.collect('other-project')).toEqual([]);
+	expect(flush).not.toHaveBeenCalled();
+	expect(service.collect('project-1')).toEqual([{ fileId: 'math-file', content: 'document with committed formula' }]);
+	expect(flush).toHaveBeenCalledTimes(1);
+});

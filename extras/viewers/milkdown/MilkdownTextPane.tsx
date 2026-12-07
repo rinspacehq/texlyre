@@ -22,7 +22,7 @@ interface MilkdownTextPaneProps {
 	fileId?: string;
 	isEditingFile: boolean;
 	updateComments?: (content: string) => void;
-	registerView?: (getContent: () => string) => void;
+	registerView?: (getContent: () => string | undefined) => void;
 	showToolbar?: boolean;
 }
 
@@ -67,9 +67,9 @@ const MilkdownTextPane: React.FC<MilkdownTextPaneProps> = ({
 
 	useEffect(() => {
 		registerView?.(
-			() => (viewRef.current as EditorView | null)?.state.doc.toString() ?? '',
+			() => (viewRef.current as EditorView | null)?.state.doc.toString(),
 		);
-		return () => registerView?.(() => '');
+		return () => registerView?.(() => undefined);
 	}, [registerView, viewRef]);
 
 	return (

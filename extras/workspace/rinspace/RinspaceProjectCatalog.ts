@@ -43,7 +43,7 @@ interface CatalogAccount {
 	login: string;
 }
 
-interface ProjectWire {
+export interface ProjectWire {
 	id: number;
 	name: string;
 	fullName: string;
@@ -108,7 +108,7 @@ async function responseJSON<T>(response: Response, label: string): Promise<T> {
 	return response.json() as Promise<T>;
 }
 
-function catalogProject(
+export function catalogProject(
 	repository: ProjectWire,
 ): WorkspaceCatalogProject | null {
 	if (!repository || typeof repository.fullName !== 'string') return null;

@@ -100,6 +100,7 @@ const ProjectApp: React.FC<ProjectManagerProps> = ({
 	const [activeProjectSource, setActiveProjectSource] = useState<ProjectSource>(
 		() => {
 			if (!onOpenManagedProject || !projectHomeSource?.isEnabled()) return 'local';
+			if (projectHomeSource.getStartupCreateRequest?.()) return 'remote';
 			try { return localStorage.getItem(PROJECT_SOURCE_STORAGE_KEY) === 'local' ? 'local' : 'remote'; } catch { return 'remote'; }
 		},
 	);
@@ -121,7 +122,11 @@ const ProjectApp: React.FC<ProjectManagerProps> = ({
 	const [availableGroups, setAvailableGroups] = useState<string[]>([]);
 	const [localSearchQuery, setLocalSearchQuery] = useState('');
 	const [remoteSearchQuery, setRemoteSearchQuery] = useState('');
-	const [remoteCreateRequested, setRemoteCreateRequested] = useState(false);
+	// The provider may finish registration after this component first mounts.
+	// Keep its startup request live until the user explicitly opens/closes it.
+	const [remoteCreateOverride, setRemoteCreateRequested] = useState<boolean>();
+	const remoteCreateRequested = remoteCreateOverride ??
+		Boolean(projectHomeSource?.isEnabled() && projectHomeSource.getStartupCreateRequest?.());
 	const [remoteRefreshEpoch, setRemoteRefreshEpoch] = useState(0);
 	const [selectedTag, setSelectedTag] = useState('');
 	const [selectedType, setSelectedType] = useState('');

@@ -388,6 +388,33 @@
       "upstreamIssue": null,
       "removalCondition": "Upstream supplies equivalent single-entry toolbar controls and persistent shared auxiliary panel ownership.",
       "integrationStatus": "Local candidate; focused tests and browser validation are required before immutable release and private consumption."
+    },
+    {
+      "id": "host-authoring-toolbar-and-save-all",
+      "files": [
+        "src/workspace/contracts.ts",
+        "src/workspace/ExtensionRegistry.ts",
+        "src/components/editor/EditorTabs.tsx",
+        "src/components/app/ProjectApp.tsx",
+        "src/services/EditorDraftService.ts",
+        "src/services/EditorFileSaveService.ts",
+        "src/services/HostFileEditorService.ts",
+        "src/services/FileStoreService.ts",
+        "src/components/history/GitHistoryPanel.tsx"
+      ],
+      "purpose": "Expose an optional host toolbar slot and explicit project creation intent. Share project/file drafts across visual and source engines, flush pending widget input only for explicit save/host operations, and save inactive drafts conditionally before Git commits. Import binary project assets without overwriting existing files. Keep all product publishing, identity and book UI in extras.",
+      "tests": [
+        "tests/services/EditorDraftService.test.ts",
+        "tests/services/HostFileEditorService.test.ts",
+        "tests/services/MarkdownBookFiles.test.ts",
+        "tests/services/FileStoreServiceConditionalStructure.test.ts",
+        "tests/services/RinspaceLegacyMarkdownRestore.test.ts",
+        "tests/components/RinspaceProjectManagement.test.tsx",
+        "local Chromium Markdown book and math regression"
+      ],
+      "upstreamIssue": null,
+      "removalCondition": "Upstream provides equivalent optional host toolbar and creation hooks plus shared visual/source draft and explicit flush semantics.",
+      "integrationStatus": "Local source candidate: focused save/draft/asset/management checks passed; Chromium retained manual-save-off drafts, preserved math/table/frontmatter, and isolated a host edit from subsequent Chinese IME input on undo. Actual model and immutable publication acceptance remain pending."
     }
   ]
 }

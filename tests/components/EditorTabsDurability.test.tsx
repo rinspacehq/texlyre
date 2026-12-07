@@ -17,7 +17,7 @@ jest.mock('@src/hooks/useEditorTabs', () => ({ useEditorTabs: () => ({
 }) }));
 jest.mock('@src/hooks/useHeaderVisibility', () => ({ useHeaderVisibility: () => ({ headerVisible: true, setHeaderVisible: jest.fn() }) }));
 jest.mock('@src/hooks/useWheelScroll', () => ({ useWheelScroll: (ref: { current: HTMLDivElement | null }) => (element: HTMLDivElement | null) => { ref.current = element; } }));
-jest.mock('@src/plugins/PluginRegistry', () => ({ pluginRegistry: { getViewerForFile: () => undefined } }));
+jest.mock('@src/plugins/PluginRegistry', () => ({ pluginRegistry: { getViewerForFile: () => undefined, getWorkspaceExtensions: () => ({}) } }));
 
 beforeEach(() => {
 	jest.clearAllMocks();

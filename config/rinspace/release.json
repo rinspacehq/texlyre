@@ -1,7 +1,7 @@
 {
   "schema": "rinspace-texlyre-release/v1",
-  "releaseTag": "v0.13.2-rinspace.34",
-  "version": "0.13.2-rinspace.34",
+  "releaseTag": "v0.13.2-rinspace.35",
+  "version": "0.13.2-rinspace.35",
   "canonicalRepository": "rinspacehq/texlyre",
   "routeBase": "/editor/",
   "license": "AGPL-3.0-or-later",
@@ -13,14 +13,14 @@
     "sourceArchiveRequired": true
   },
   "artifact": {
-    "filename": "texlyre-editor-v0.13.2-rinspace.34.tar.gz",
+    "filename": "texlyre-editor-v0.13.2-rinspace.35.tar.gz",
     "archiveRoot": "editor",
     "includesDependencyNotices": true,
     "includesExternalNotices": true
   },
   "releaseNotes": {
-    "sourcePath": "docs/rinspace/RELEASE_V34.md",
-    "artifactFilename": "MIGRATION_AND_ROLLBACK-v0.13.2-rinspace.34.md"
+    "sourcePath": "docs/rinspace/RELEASE_V35.md",
+    "artifactFilename": "MIGRATION_AND_ROLLBACK-v0.13.2-rinspace.35.md"
   },
   "texliveRuntime": {
     "runtimeId": "texlive-2026-rinspace.1",

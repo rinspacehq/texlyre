@@ -6,6 +6,7 @@ import '@milkdown/crepe/theme/common/style.css';
 import 'katex/dist/katex.min.css';
 
 import { t } from '@/i18n';
+import { pluginRegistry } from '@/plugins/PluginRegistry';
 import {
 	DownloadIcon,
 	SaveIcon,
@@ -24,6 +25,7 @@ import type { ViewerProps } from '@/plugins/PluginInterface';
 import { autoSaveKey, autoSaveService } from '@/services/AutoSaveService';
 import { fileStoreService } from '@/services/FileStoreService';
 import { hostFileEditorService } from '@/services/HostFileEditorService';
+import { EditorDraftService, editorDraftService } from '@/services/EditorDraftService';
 import { formatFileSize } from '@/utils/fileUtils';
 import { copyCleanTextToClipboard } from '@/utils/clipboardUtils';
 import type { HighlightTheme } from '@/types/editor';
@@ -35,6 +37,8 @@ import { getEnabledMilkdownPluginIds } from './settings';
 import { PLUGIN_NAME, PLUGIN_VERSION } from './MilkdownViewerPlugin';
 import { applyMarkdownHostEdits, readMarkdown } from './milkdownSetup';
 import './styles.css';
+import MarkdownBookPanel from './MarkdownBookPanel';
+import { readMarkdownBook } from './MarkdownBookFiles';
 import { createNamedLogger } from '@/logging';
 const moduleLog = createNamedLogger('MilkdownViewer');
 
@@ -77,6 +81,12 @@ const MilkdownViewer: React.FC<ViewerProps> = ({
 	const { getSetting } = useSettings();
 	const { getProperty, setProperty, registerProperty } = useProperties();
 	const fileInfo = usePluginFileInfo(fileId, fileName);
+	const projectId = fileStoreService.getCurrentProjectId();
+	const identity = useMemo(
+		() => projectId && fileId ? { projectId, fileId } : null,
+		[projectId, fileId],
+	);
+	const draftKeyRef = useRef<string | null>(null);
 
 	const [markdown, setMarkdown] = useState('');
 	const [viewMode, setViewMode] = useState<'visual' | 'text'>(() => {
@@ -88,12 +98,24 @@ const MilkdownViewer: React.FC<ViewerProps> = ({
 		return typeof saved === 'boolean' ? saved : true;
 	});
 	const [isSaving, setIsSaving] = useState(false);
-	const [isLoadingContent, setIsLoadingContent] = useState(false);
+	const [isLoadingContent, setIsLoadingContent] = useState(true);
 	const [error, setError] = useState<string | null>(null);
+	const [bookCatalogScope, setBookCatalogScope] = useState<typeof identity>(null);
+	const bookCatalog = Boolean(identity && bookCatalogScope === identity);
+	useEffect(() => {
+		let active = true;
+		const host = pluginRegistry.getWorkspaceExtensions().host?.getCurrentContext?.();
+		if (host?.mode === 'managed' && host.binding.workspaceId === projectId &&
+			!host.binding.repositoryFullName?.startsWith('b/')) return;
+		if (fileName === 'main.md' && projectId) void readMarkdownBook()
+			.then(() => { if (active) setBookCatalogScope(identity); }).catch(() => {});
+		return () => { active = false; };
+	}, [identity, fileName, projectId]);
 
 	const markdownRef = useRef('');
 	const milkdownEditorRef = useRef<Editor | null>(null);
-	const getTextContentRef = useRef<() => string>(() => '');
+	const flushVisualRef = useRef<(() => string) | undefined>(undefined);
+	const getTextContentRef = useRef<() => string | undefined>(() => undefined);
 	const filePathRef = useRef(fileInfo.filePath || `/${fileName}`);
 	const propertiesRegistered = useRef(false);
 	const unregisterHostEditorRef = useRef<(() => void) | null>(null);
@@ -159,8 +181,9 @@ const MilkdownViewer: React.FC<ViewerProps> = ({
 	);
 
 	const handleMilkdownReady = useCallback(
-		(editor: Editor) => {
+		(editor: Editor, flush?: () => string) => {
 			milkdownEditorRef.current = editor;
+			flushVisualRef.current = flush;
 			unregisterHostEditorRef.current?.();
 			unregisterHostEditorRef.current = null;
 			const projectId = fileStoreService.getCurrentProjectId();
@@ -170,6 +193,7 @@ const MilkdownViewer: React.FC<ViewerProps> = ({
 				projectId,
 				fileId,
 				{
+					flush: () => { flush?.(); },
 					read: () => {
 						let current = '';
 						editor.action((ctx) => {
@@ -191,11 +215,12 @@ const MilkdownViewer: React.FC<ViewerProps> = ({
 	);
 
 	useEffect(() => {
-		if (viewMode === 'visual') return;
+		if (viewMode === 'visual' && !bookCatalog) return;
 		milkdownEditorRef.current = null;
+		flushVisualRef.current = undefined;
 		unregisterHostEditorRef.current?.();
 		unregisterHostEditorRef.current = null;
-	}, [viewMode]);
+	}, [viewMode, bookCatalog]);
 
 	useEffect(
 		() => () => {
@@ -217,23 +242,32 @@ const MilkdownViewer: React.FC<ViewerProps> = ({
 			return;
 		}
 
-		const text = decodeContent(content);
+		const incoming = decodeContent(content);
+		const draftKey = identity ? EditorDraftService.key(identity) : null;
+		const opened = identity
+			? editorDraftService.open(identity, incoming, draftKeyRef.current === draftKey)
+			: null;
+		draftKeyRef.current = draftKey;
+		const text = opened?.draft.document.toString() ?? incoming;
 
 		setMarkdown(text);
 		markdownRef.current = text;
 		setIsLoadingContent(false);
-		setError(null);
-	}, [content]);
+		setError(opened?.sourceConflict
+			? t('The file changed outside this editor. Your unsaved draft has been retained.')
+			: null);
+	}, [content, identity]);
 	/* eslint-enable react-hooks/set-state-in-effect */
 
 	const handleChange = useCallback((md: string) => {
+		if (identity) editorDraftService.recordText(identity, md);
 		setMarkdown(md);
 		markdownRef.current = md;
-	}, []);
+	}, [identity]);
 
 	const getCurrentContent = useCallback(() => {
 		if (viewMode === 'text') {
-			return getTextContentRef.current() || markdownRef.current;
+			return getTextContentRef.current() ?? markdownRef.current;
 		}
 		const editor = milkdownEditorRef.current;
 		if (!editor) return markdownRef.current;
@@ -250,10 +284,9 @@ const MilkdownViewer: React.FC<ViewerProps> = ({
 		if (viewMode === 'text') {
 			const current = getTextContentRef.current();
 
-			if (current) {
-				setMarkdown(current);
-				markdownRef.current = current;
-			}
+			if (current !== undefined) handleChange(current);
+		} else {
+			handleChange(flushVisualRef.current?.() ?? getCurrentContent());
 		}
 
 		setViewMode(next);
@@ -270,15 +303,27 @@ const MilkdownViewer: React.FC<ViewerProps> = ({
 		});
 	};
 
+	const persistContent = useCallback(async (text: string) => {
+		if (!identity || fileStoreService.getCurrentProjectId() !== identity.projectId)
+			throw new Error(t('The file was not saved in browser storage'));
+		const file = await fileStoreService.updateFileContent(
+			identity.fileId, new TextEncoder().encode(text).buffer,
+		);
+		if (!file) throw new Error(t('The file was not saved in browser storage'));
+		editorDraftService.markSaved(identity, text);
+	}, [identity]);
+
 	const handleSave = useCallback(async () => {
-		if (!fileId) return;
+		if (!identity) return;
 
 		setIsSaving(true);
 		setError(null);
 
 		try {
-			const bytes = new TextEncoder().encode(getCurrentContent()).buffer;
-			await fileStoreService.updateFileContent(fileId, bytes);
+			const text = viewMode === 'visual' ? flushVisualRef.current?.() ?? getCurrentContent() : getCurrentContent();
+			editorDraftService.recordText(identity, text);
+			await autoSaveService.saveNow(autoSaveKey(identity.projectId, identity.fileId),
+				text, (_key, value) => persistContent(value));
 		} catch (err) {
 			moduleLog.error('Error saving Markdown file:', err);
 
@@ -290,7 +335,7 @@ const MilkdownViewer: React.FC<ViewerProps> = ({
 		} finally {
 			setIsSaving(false);
 		}
-	}, [fileId, getCurrentContent]);
+	}, [identity, viewMode, getCurrentContent, persistContent]);
 
 	const handleExport = () => {
 		const url = URL.createObjectURL(
@@ -324,12 +369,8 @@ const MilkdownViewer: React.FC<ViewerProps> = ({
 	}, [viewMode, handleSave]);
 
 	useEffect(() => {
-		if (!fileId) return;
-
-		const saveFileId = fileId;
-		const projectId = fileStoreService.getCurrentProjectId();
-		if (!projectId) return;
-		const saveKey = autoSaveKey(projectId, saveFileId);
+		if (!identity || viewMode !== 'visual' || isLoadingContent) return;
+		const saveKey = autoSaveKey(identity.projectId, identity.fileId);
 
 		autoSaveRef.current = autoSaveService.createAutoSaver(
 			saveKey,
@@ -337,12 +378,9 @@ const MilkdownViewer: React.FC<ViewerProps> = ({
 			{
 				enabled: autoSaveEnabled,
 				delay: autoSaveDelay,
-				onSave: async (_saveKey, content) => {
-					const bytes = new TextEncoder().encode(content).buffer;
-					await fileStoreService.updateFileContent(saveFileId, bytes);
-				},
-				isCurrent: (content) => getCurrentContent() === content,
-				onError: (error) => moduleLog.error('Auto-save failed:', error),
+				onSave: (_saveKey, content) => persistContent(content),
+				isCurrent: (content) => editorDraftService.peek(identity)?.document.toString() === content,
+				onError: (error) => setError(error.message),
 			},
 		);
 
@@ -350,12 +388,12 @@ const MilkdownViewer: React.FC<ViewerProps> = ({
 			autoSaveService.clearAutoSaver(saveKey);
 			autoSaveRef.current = null;
 		};
-	}, [fileId, autoSaveEnabled, autoSaveDelay, getCurrentContent]);
+	}, [identity, viewMode, isLoadingContent, autoSaveEnabled, autoSaveDelay, getCurrentContent, persistContent]);
 
 	/* biome-ignore lint/correctness/useExhaustiveDependencies: markdown is the change trigger and not read in body. */
 	useEffect(() => {
-		autoSaveRef.current?.();
-	}, [markdown]);
+		if (identity && editorDraftService.peek(identity)?.dirty) autoSaveRef.current?.();
+	}, [markdown, identity]);
 
 	const tooltipInfo = [
 		t('MIME Type: {mimeType}', {
@@ -453,6 +491,8 @@ const MilkdownViewer: React.FC<ViewerProps> = ({
 					<div className='ui-message' data-spacing='inset'>
 						{t('Loading Markdown…')}
 					</div>
+				) : viewMode === 'visual' && bookCatalog && projectId ? (
+					<MarkdownBookPanel projectId={projectId} />
 				) : viewMode === 'visual' ? (
 					<div className='milkdown-visual-pane'>
 						<MilkdownEditor
@@ -474,7 +514,7 @@ const MilkdownViewer: React.FC<ViewerProps> = ({
 				) : (
 					<MilkdownTextPane
 						key={`text-${fileId ?? fileName}`}
-						docUrl='milkdown-viewer'
+						docUrl={projectId || ''}
 						documentId={`${fileName}-markdown-editor`}
 						isDocumentSelected={true}
 						markdown={markdown}

@@ -21,7 +21,7 @@ export function replaceRinspaceManagedRoute(intent: {
 
 export function clearRinspaceManagedRoute(): void {
 	const url = new URL(window.location.href);
-	for (const key of ['mode', 'owner', 'repository', 'ref']) {
+	for (const key of ['mode', 'owner', 'repository', 'ref', 'file', 'legacyDraftRef', 'legacySection', 'create', 'format']) {
 		url.searchParams.delete(key);
 	}
 	window.history.replaceState(null, '', url);

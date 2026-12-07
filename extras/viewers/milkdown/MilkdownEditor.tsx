@@ -1,214 +1,136 @@
-// extras/viewers/milkdown/MilkdownEditor.tsx
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import type React from 'react';
-import { useEffect, useRef } from 'react';
-import {
-	Milkdown,
-	MilkdownProvider,
-	useEditor,
-	useInstance,
-} from '@milkdown/react';
-import { editorViewCtx } from '@milkdown/kit/core';
-import type { Editor } from '@milkdown/kit/core';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { imageBlock } from '@milkdown/crepe/feature/image-block';
+import { MilkdownProvider } from '@milkdown/react';
+import { editorViewCtx, editorViewOptionsCtx, remarkStringifyOptionsCtx, type Editor } from '@milkdown/kit/core';
 import type { MilkdownPlugin } from '@milkdown/kit/ctx';
 import type { EditorView } from '@milkdown/kit/prose/view';
+import { codeBlockConfig } from '@milkdown/kit/component/code-block';
+import { defaultHighlightStyle, syntaxHighlighting } from '@codemirror/language';
+import { DocumentEditor, type DocumentEditorHandle } from '@rinspacehq/markdown-writer/document';
+import '@rinspacehq/markdown-writer/writer.css';
 
+import { t } from '@/i18n';
+import { fileStoreService } from '@/services/FileStoreService';
+import { getRelativePath } from '@/utils/fileUtils';
+import { createImageResolver } from './imageResolver';
 import type { HighlightTheme } from '@/types/editor';
-import { navigateHref } from './linkClick';
-import { configureMilkdownEditor, replaceMarkdown } from './milkdownSetup';
+import { resolveHighlightTheme } from '@/extensions/codemirror/HighlightThemeExtension';
+import { createLinkClickHandler } from './linkClick';
+import { frontmatterSchema, remarkFrontmatterPlugin } from './plugins/frontmatter';
+import LegacyMilkdownEditor from './LegacyMilkdownEditor';
 import MilkdownToolbar from './toolbar/MilkdownToolbar';
+import QuiverProjectEditor from './QuiverProjectEditor';
 
-interface MilkdownEditorProps {
+interface Props {
 	markdown: string;
 	editable: boolean;
-	onChange: (markdown: string) => void;
-	onReady?: (editor: Editor) => void;
+	onChange(markdown: string): void;
+	onReady?(editor: Editor, flush?: () => string): void;
 	plugins?: MilkdownPlugin[];
 	showToolbar?: boolean;
 	syncExternalChanges?: boolean;
-	onPaste?: (view: EditorView, event: ClipboardEvent) => boolean;
-	getCurrentFilePath: () => string;
+	onPaste?(view: EditorView, event: ClipboardEvent): boolean;
+	getCurrentFilePath(): string;
 	enabledPlugins?: Set<string>;
 	textDirection?: 'auto' | 'ltr' | 'rtl';
 	highlightTheme?: HighlightTheme;
 }
 
-const MilkdownInner: React.FC<MilkdownEditorProps> = ({
-	markdown,
-	editable,
-	onChange,
-	onReady,
-	plugins,
-	syncExternalChanges,
-	onPaste,
-	getCurrentFilePath,
-	enabledPlugins,
-	textDirection,
-	highlightTheme,
-}) => {
-	const editableRef = useRef(editable);
-	const initialMarkdownRef = useRef(markdown);
-	const getCurrentFilePathRef = useRef(getCurrentFilePath);
-	const onChangeRef = useRef(onChange);
-	const onReadyRef = useRef(onReady);
-	const onPasteRef = useRef(onPaste);
-	const pluginsRef = useRef(plugins);
-	const enabledPluginsRef = useRef(enabledPlugins);
-	const highlightThemeRef = useRef(highlightTheme);
-	const lastSyncedRef = useRef(markdown);
-	const scrollRef = useRef<HTMLDivElement>(null);
-	const [loading, getInstance] = useInstance();
-
-	useEffect(() => {
-		editableRef.current = editable;
-	}, [editable]);
-
-	useEffect(() => {
-		onChangeRef.current = onChange;
-	}, [onChange]);
-
-	useEffect(() => {
-		onReadyRef.current = onReady;
-	}, [onReady]);
-
-	useEffect(() => {
-		onPasteRef.current = onPaste;
-	}, [onPaste]);
-
-	useEditor(
-		(root) =>
-			configureMilkdownEditor({
-				root,
-				defaultValue: initialMarkdownRef.current,
-				editable: () => editableRef.current,
-				onMarkdownUpdated: (md) => {
-					lastSyncedRef.current = md;
-					onChangeRef.current(md);
-				},
-				plugins: pluginsRef.current,
-				getCurrentFilePath: () => getCurrentFilePathRef.current(),
-				enabledPlugins: enabledPluginsRef.current,
-				highlightTheme: highlightThemeRef.current,
-			}),
-		[],
-	);
-
-	useEffect(() => {
-		if (loading) return;
-
-		const editor = getInstance();
-		if (editor) onReadyRef.current?.(editor);
-	}, [loading, getInstance]);
-
-	useEffect(() => {
-		const node = scrollRef.current;
-		if (loading || !node) return;
-
-		const editor = getInstance();
-		if (!editor) return;
-
-		const listener = (event: ClipboardEvent) => {
-			if (!editableRef.current) return;
-
-			let view: EditorView | null = null;
-			editor.action((ctx) => {
-				view = ctx.get(editorViewCtx);
-			});
-			if (!view) return;
-
-			if (onPasteRef.current?.(view, event)) {
-				event.preventDefault();
-				event.stopPropagation();
-				event.stopImmediatePropagation();
-			}
-		};
-
-		node.addEventListener('paste', listener, true);
-		return () => node.removeEventListener('paste', listener, true);
-	}, [loading, getInstance]);
-
-	useEffect(() => {
-		if (loading || !syncExternalChanges) return;
-		if (markdown === lastSyncedRef.current) return;
-
-		const editor = getInstance();
-		if (!editor) return;
-
-		lastSyncedRef.current = markdown;
-
-		editor.action((ctx) => {
-			replaceMarkdown(ctx, markdown);
+const SharedFileEditor: React.FC<Props> = props => {
+	const handle = useRef<DocumentEditorHandle>(null);
+	const root = useRef<HTMLDivElement>(null);
+	const current = useRef(props);
+	useLayoutEffect(() => { current.current = props; }, [props]);
+	const [images] = useState(() => createImageResolver(props.getCurrentFilePath));
+	useEffect(() => () => images.dispose(), [images]);
+	const [editor, setEditor] = useState<Editor>();
+	const [error, setError] = useState('');
+	const configure = useCallback((crepe: Parameters<NonNullable<React.ComponentProps<typeof DocumentEditor>['configure']>>[0]) => {
+		crepe.addFeature(imageBlock, {
+			proxyDomURL: images.resolve,
+			onUpload: async file => {
+				const projectId = fileStoreService.getCurrentProjectId();
+				const path = current.current.getCurrentFilePath();
+				if (!projectId || !current.current.editable || !file.type.startsWith('image/'))
+					throw new Error(t('The file was not saved in browser storage'));
+				const content = await file.arrayBuffer();
+				if (fileStoreService.getCurrentProjectId() !== projectId || !current.current.editable ||
+					current.current.getCurrentFilePath() !== path) throw new Error(t('Workspace changed'));
+				const id = crypto.randomUUID();
+				const extension = file.name.match(/\.[a-zA-Z0-9]{1,8}$/)?.[0] || '';
+				const assetPath = `/assets/images/${id}${extension}`;
+				const result = await fileStoreService.createFileIfAbsent({ id, path: assetPath,
+					name: assetPath.split('/').pop()!, type: 'file', content, isBinary: true,
+					mimeType: file.type, size: file.size, lastModified: Date.now() });
+				if (result.status !== 'created' || fileStoreService.getCurrentProjectId() !== projectId)
+					throw new Error(t('Workspace changed'));
+				return getRelativePath(path, assetPath);
+			},
 		});
-	}, [loading, getInstance, markdown, syncExternalChanges]);
-
+		crepe.editor.use(remarkFrontmatterPlugin).use(frontmatterSchema);
+		for (const plugin of current.current.plugins ?? []) crepe.editor.use(plugin);
+		crepe.editor.config(ctx => {
+			ctx.update(codeBlockConfig.key, previous => ({
+				...previous,
+				extensions: [...(previous.extensions ?? []), current.current.highlightTheme
+					? resolveHighlightTheme(current.current.highlightTheme) : syntaxHighlighting(defaultHighlightStyle)],
+			}));
+			ctx.update(remarkStringifyOptionsCtx, previous => ({ ...previous, bullet: '-' as const, listItemIndent: 'one' as const, setext: false }));
+			ctx.update(editorViewOptionsCtx, previous => ({
+				...previous,
+				attributes: { ...previous.attributes, class: 'texlyre-milkdown' },
+				handleClick: createLinkClickHandler(() => current.current.getCurrentFilePath()),
+			}));
+		});
+	}, [images]);
 	useEffect(() => {
-		const node = scrollRef.current;
-		if (!node) return;
-
-		const onKey = (e: KeyboardEvent) => {
-			node.classList.toggle('mod-held', e.ctrlKey || e.metaKey);
+		const element = root.current;
+		if (!element || !editor) return;
+		const paste = (event: ClipboardEvent) => {
+			if (!current.current.editable) return;
+			const handled = editor.action(ctx => current.current.onPaste?.(ctx.get(editorViewCtx), event));
+			if (handled) { event.preventDefault(); event.stopImmediatePropagation(); }
 		};
-		const onBlur = () => node.classList.remove('mod-held');
-
-		document.addEventListener('keydown', onKey);
-		document.addEventListener('keyup', onKey);
-		window.addEventListener('blur', onBlur);
-		return () => {
-			document.removeEventListener('keydown', onKey);
-			document.removeEventListener('keyup', onKey);
-			window.removeEventListener('blur', onBlur);
-		};
-	}, []);
-
-	useEffect(() => {
-		if (loading) return;
-		const editor = getInstance();
-		if (!editor) return;
-
-		const onClick = (event: MouseEvent) => {
-			const target = event.target as HTMLElement;
-			const anchor = target.closest('a');
-			if (!anchor) return;
-			if (!anchor.closest('.milkdown-link-preview, .link-preview')) return;
-
-			const href = anchor.getAttribute('href') ?? '';
-
-			event.preventDefault();
-			event.stopPropagation();
-
-			if (!href.trim()) return;
-
-			editor.action((ctx) => {
-				const view = ctx.get(editorViewCtx);
-				navigateHref(view, href, getCurrentFilePathRef.current);
-			});
-		};
-
-		document.addEventListener('click', onClick, true);
-		return () => document.removeEventListener('click', onClick, true);
-	}, [loading, getInstance]);
-
-	return (
-		<div
-			ref={scrollRef}
-			className='milkdown-editor-scroll'
-			dir={
-				textDirection && textDirection !== 'auto' ? textDirection : undefined
-			}
-		>
-			<Milkdown />
+		element.addEventListener('paste', paste, true);
+		return () => element.removeEventListener('paste', paste, true);
+	}, [editor]);
+	return <MilkdownProvider>
+		<div ref={root} className='milkdown-editor-shell rinspace-document-editor' dir={props.textDirection === 'auto' ? undefined : props.textDirection}>
+			{props.showToolbar !== false && <div className='rinspace-document-toolbar'><MilkdownToolbar
+				editor={editor}
+				getCurrentFilePath={props.getCurrentFilePath}
+				onDisplayMath={() => handle.current?.insertDisplayMath()}
+			/><QuiverProjectEditor editor={props.editable ? editor : undefined} getCurrentFilePath={props.getCurrentFilePath} /></div>}
+			<DocumentEditor
+				ref={handle}
+				markdown={props.markdown}
+				readOnly={!props.editable}
+				showToolbar={false}
+				onChange={props.onChange}
+				onError={cause => setError(cause instanceof Error ? cause.message : t('Markdown editor is unavailable'))}
+				configure={configure}
+				onReady={value => {
+					setEditor(value);
+					current.current.onReady?.(value, () => {
+						if (value.action(ctx => ctx.get(editorViewCtx).composing))
+							throw new Error(t('Finish text composition before saving or applying external edits.'));
+						return handle.current?.flush() ?? current.current.markdown;
+					});
+				}}
+				labels={{ math: t('Display Math'), mathEditor: t('Edit formula'), done: t('Done'), inlineEditor: t('Inline Math'), save: t('Save'), cancel: t('Cancel') }}
+			/>
+			{error && <p className='ui-message' data-tone='error' role='alert'>{error}</p>}
 		</div>
-	);
+	</MilkdownProvider>;
 };
 
-const MilkdownEditor: React.FC<MilkdownEditorProps> = (props) => (
-	<MilkdownProvider>
-		<div className='milkdown-editor-shell'>
-			{props.showToolbar !== false && (
-				<MilkdownToolbar getCurrentFilePath={props.getCurrentFilePath} />
-			)}
-			<MilkdownInner {...props} />
-		</div>
-	</MilkdownProvider>
-);
-
+const MilkdownEditor: React.FC<Props> = props => {
+	// Explicit upstream feature opt-outs keep their existing implementation.
+	const features = props.enabledPlugins;
+	if (features && ['math-inline', 'gfm', 'code-block', 'table-block', 'link-tooltip'].some(id => !features.has(id)))
+		return <LegacyMilkdownEditor {...props} />;
+	return <SharedFileEditor {...props} />;
+};
 export default MilkdownEditor;

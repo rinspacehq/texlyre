@@ -18,6 +18,7 @@ export const hostFileEditOrigin = Annotation.define<HostDocumentEditOrigin>();
 
 export interface HostFileEditorAdapter {
 	read(): string;
+	flush?(): void;
 	apply(
 		edits: readonly DocumentTextEdit[],
 		origin: HostDocumentEditOrigin,
@@ -68,6 +69,19 @@ export class HostFileEditorService {
 		return this.editors
 			.get(HostFileEditorService.key(projectId, fileId))
 			?.read();
+	}
+
+	collect(projectId: string): readonly { fileId: string; content: string }[] {
+		return [...this.editors].flatMap(([key, editor]) => {
+			const [owner, fileId] = JSON.parse(key) as [string, string];
+			if (owner !== projectId) return [];
+			editor.flush?.();
+			return [{ fileId, content: editor.read() }];
+		});
+	}
+
+	flush(projectId: string, fileId: string): void {
+		this.editors.get(HostFileEditorService.key(projectId, fileId))?.flush?.();
 	}
 
 	apply(

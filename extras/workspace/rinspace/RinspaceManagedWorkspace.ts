@@ -41,6 +41,7 @@ export interface RinspaceManagedIntent {
 	owner: string;
 	repository: string;
 	ref?: string;
+	file?: string;
 }
 
 interface GiteaUser {
@@ -147,7 +148,10 @@ function normalizeIntent(raw: Readonly<Record<string, string>>): RinspaceManaged
 	if (ref && (ref.length > 255 || ref.startsWith('/') || ref.endsWith('/') || ref.includes('..'))) {
 		throw new Error('Repository ref is invalid');
 	}
-	return { owner, repository, ref: ref || undefined };
+	const file = raw.file?.trim();
+	if (file && (!file.startsWith('/') || file.length > 2048 || /[\\\0]/.test(file) || file.split('/').slice(1).some(part => !part || part === '.' || part === '..')))
+		throw new Error('Requested file path is invalid');
+	return { owner, repository, ref: ref || undefined, file: file || undefined };
 }
 
 function validateCommit(commit: string, objectFormat: 'sha1' | 'sha256'): string {
@@ -893,6 +897,14 @@ export class RinspaceManagedWorkspaceRuntime {
 		);
 		this.assertCurrent(generation, signal);
 		this.stopManifestWatch?.();
+		const requestedFile = normalizeIntent(intent).file;
+		if (requestedFile) {
+			const file = await fileStoreService.getFileByPath(requestedFile, false);
+			if (!file || file.type !== 'file') throw new Error('Requested file is unavailable');
+			this.assertCurrent(generation, signal);
+			sessionStorage.setItem('currentProjectId', materialized.workspaceId);
+			replaceHash(`yjs:${materialized.workspaceId}&file:${encodeURIComponent(requestedFile)}`);
+		}
 		this.stopManifestWatch =
 			this.dependencies.watchManifest?.(resolved, materialized) ?? null;
 		const permissions = resolved.repository.permissions ?? {};

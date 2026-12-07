@@ -2,7 +2,7 @@
 import type React from 'react';
 import { useMemo } from 'react';
 import { useInstance } from '@milkdown/react';
-import { editorViewCtx } from '@milkdown/kit/core';
+import { editorViewCtx, type Editor } from '@milkdown/kit/core';
 
 import { t } from '@/i18n';
 import PluginToolbar, {
@@ -15,10 +15,14 @@ const moduleLog = createNamedLogger('MilkdownToolbar');
 
 interface MilkdownToolbarProps {
 	getCurrentFilePath: () => string;
+	editor?: Editor;
+	onDisplayMath?: () => void;
 }
 
 const MilkdownToolbar: React.FC<MilkdownToolbarProps> = ({
 	getCurrentFilePath,
+	editor: hostEditor,
+	onDisplayMath,
 }) => {
 	const [loading, getInstance] = useInstance();
 
@@ -33,12 +37,13 @@ const MilkdownToolbar: React.FC<MilkdownToolbarProps> = ({
 	);
 
 	const run = (key: string) => {
-		if (loading) return;
+		if (loading && !hostEditor) return;
+		if (key === 'mathBlock' && onDisplayMath) { onDisplayMath(); return; }
 
 		const item = milkdownToolbarItems.find(
 			(entry) => isToolbarButton(entry) && entry.key === key,
 		);
-		const editor = getInstance();
+		const editor = hostEditor ?? getInstance();
 
 		if (!item || !isToolbarButton(item) || !editor) return;
 
@@ -55,7 +60,7 @@ const MilkdownToolbar: React.FC<MilkdownToolbarProps> = ({
 		}
 	};
 
-	return <PluginToolbar items={entries} onRun={run} disabled={loading} />;
+	return <PluginToolbar items={entries} onRun={run} disabled={loading && !hostEditor} />;
 };
 
 export default MilkdownToolbar;
