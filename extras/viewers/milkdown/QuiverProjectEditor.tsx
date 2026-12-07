@@ -2,12 +2,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { editorViewCtx, type Editor } from '@milkdown/kit/core';
 import type { SelectionBookmark } from '@milkdown/kit/prose/state';
-import { insert } from '@milkdown/kit/utils';
 import { t } from '@/i18n';
 import Modal from '@/components/common/Modal';
 import { fileStoreService } from '@/services/FileStoreService';
 import { pluginRegistry } from '@/plugins/PluginRegistry';
 import { createQuiverProjectAssets, quiverRelativePath } from './QuiverProjectAssets';
+import { quiverInsertionTransaction } from './QuiverProjectInsertion';
 
 /** Reuse the existing same-origin Quiver application, with real project assets. */
 export default function QuiverProjectEditor({ editor, getCurrentFilePath }: { editor?: Editor; getCurrentFilePath(): string }) {
@@ -43,9 +43,7 @@ export default function QuiverProjectEditor({ editor, getCurrentFilePath }: { ed
             if (view.state.doc !== context.document) throw new Error(t('The manuscript changed. Review the draft again.'));
             if (view.composing) throw new Error(t('Finish text composition before saving or applying external edits.'));
             if (selection.current) view.dispatch(view.state.tr.setSelection(selection.current.resolve(view.state.doc)));
-            const before = view.state.doc;
-            insert(`\n\n![Quiver](${quiverRelativePath(context.path, assets.svgPath)})\n\n`)(ctx);
-            if (view.state.doc.eq(before)) throw new Error(t('Unable to render the Quiver diagram'));
+            view.dispatch(quiverInsertionTransaction(view.state, quiverRelativePath(context.path, assets.svgPath)).scrollIntoView());
             view.focus();
           });
           setOpen(false);
