@@ -15,6 +15,7 @@ import { t } from '@/i18n';
 import { fileStoreService } from '@/services/FileStoreService';
 import { getRelativePath } from '@/utils/fileUtils';
 import { createImageResolver } from './imageResolver';
+import { projectImageAttributes } from './plugins/imageAttributes';
 import type { HighlightTheme } from '@/types/editor';
 import { resolveHighlightTheme } from '@/extensions/codemirror/HighlightThemeExtension';
 import { createLinkClickHandler } from './linkClick';
@@ -69,7 +70,7 @@ const SharedFileEditor: React.FC<Props> = props => {
 				return getRelativePath(path, assetPath);
 			},
 		});
-		crepe.editor.use(remarkFrontmatterPlugin).use(frontmatterSchema);
+		crepe.editor.use(remarkFrontmatterPlugin).use(frontmatterSchema).use(projectImageAttributes);
 		for (const plugin of current.current.plugins ?? []) crepe.editor.use(plugin);
 		crepe.editor.config(ctx => {
 			ctx.update(codeBlockConfig.key, previous => ({
