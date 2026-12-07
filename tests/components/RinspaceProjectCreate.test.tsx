@@ -2,7 +2,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import RinspaceProjectCreate from '@extras/workspace/rinspace/RinspaceProjectCreate';
-import { createProject, createTag, projectCreationCapability, RinspaceRequestError, tagCandidates, tagOperation, uploadProjectCover } from '@extras/workspace/rinspace/RinspaceProjectCreation';
+import { createProject, createTag, projectCreationCapability, projectOperation, type ProjectCreationOperation, RinspaceRequestError, tagCandidates, tagOperation, uploadProjectCover } from '@extras/workspace/rinspace/RinspaceProjectCreation';
 
 jest.mock('@/i18n', () => ({
 	t: (key: string, values?: Record<string, unknown>) => values
@@ -22,6 +22,11 @@ jest.mock('@extras/workspace/rinspace/RinspaceProjectCreation', () => ({
 	tagCandidates: jest.fn(async () => [{ id: 41, displayName: 'Related Tag', usageScope: 'Existing use', parentTagIds: [] }]),
 	createTag: jest.fn(async () => ({ operationId: 'tag-operation-1', state: 'pending' })),
 	createProject: jest.fn(),
+	projectOperation: jest.fn(async () => ({
+		operationId: 'old-operation', contentId: '11238', kind: 'book',
+		sourceFormat: 'markdown', sourceVisibility: 'private', state: 'provisioning',
+		title: 'Unfinished book', retryable: false,
+	})),
 	uploadProjectCover: jest.fn(),
 	tagOperation: jest.fn(async () => ({ operationId: 'tag-operation-1', state: 'pending' })),
 	RinspaceRequestError: class extends Error {
@@ -146,4 +151,57 @@ it('renders the project form immediately while capability loading remains read-o
 	}));
 	expect(screen.getByLabelText('Project Name')).toHaveValue('Immediate draft');
 	await waitFor(() => expect(screen.getByRole('button', { name: 'Create Project' })).toBeEnabled());
+});
+
+function saveUnfinishedCreation() {
+	const draft = {
+		step: 3,
+		intent: {
+			kind: 'book', sourceFormat: 'markdown', title: 'Unfinished book', excerpt: 'Keep this text',
+			visibility: 'private', publicationStatus: 'draft', coverRef: '', tagIds: [],
+			idempotencyKey: '12345678-1234-4234-8234-123456789abc',
+		},
+		selectedTags: [], parentTags: [], submitted: true, operationId: 'old-operation',
+	};
+	localStorage.setItem('rinspace-project-create-v1:actor-1', JSON.stringify(draft));
+	return draft;
+}
+
+it('keeps an unfinished request before starting another form and ignores its late poll', async () => {
+	const draft = saveUnfinishedCreation();
+	let complete: ((value: ProjectCreationOperation) => void) | undefined;
+	jest.mocked(projectOperation).mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }));
+	startTagFlow();
+	const button = await screen.findByRole('button', { name: 'Create another' });
+	await waitFor(() => expect(projectOperation).toHaveBeenCalled());
+	fireEvent.click(button);
+	expect(screen.getByLabelText('Project Name')).toHaveValue('');
+	const saved = JSON.parse(localStorage.getItem(`rinspace-project-create-v1:actor-1:saved:${draft.intent.idempotencyKey}`) || '{}');
+	expect(saved).toEqual(expect.objectContaining(draft));
+	await act(async () => complete?.({
+		operationId: 'old-operation', contentId: '11238', kind: 'book', sourceFormat: 'markdown',
+		sourceVisibility: 'private', state: 'provisioning', title: 'Unfinished book', retryable: false,
+	}));
+	expect(screen.getByLabelText('Project Name')).toHaveValue('');
+	const active = JSON.parse(localStorage.getItem('rinspace-project-create-v1:actor-1') || '{}');
+	expect(active.submitted).toBe(false);
+	expect(active.operationId).toBeUndefined();
+	expect(active.intent.idempotencyKey).not.toBe(draft.intent.idempotencyKey);
+	expect(createProject).not.toHaveBeenCalled();
+});
+
+it('retains the current request if its recovery copy cannot be stored', async () => {
+	const draft = saveUnfinishedCreation();
+	const original = Storage.prototype.setItem;
+	const storage = jest.spyOn(Storage.prototype, 'setItem').mockImplementation(function (key, value) {
+		if (key.includes(':saved:')) throw new DOMException('Storage full', 'QuotaExceededError');
+		return original.call(this, key, value);
+	});
+	try {
+		startTagFlow();
+		fireEvent.click(await screen.findByRole('button', { name: 'Create another' }));
+		expect(await screen.findByText('Unable to keep this draft. Free browser storage and try again.')).toBeInTheDocument();
+		expect(JSON.parse(localStorage.getItem('rinspace-project-create-v1:actor-1') || '{}').intent).toEqual(draft.intent);
+		expect(createProject).not.toHaveBeenCalled();
+	} finally { storage.mockRestore(); }
 });

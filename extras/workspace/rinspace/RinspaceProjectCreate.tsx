@@ -673,8 +673,37 @@ const RinspaceProjectCreate: React.FC<Props> = ({ onClose, onOpen }) => {
 		setOperationId('');
 		setSubmitted(false);
 		setCreationKeyConflict(false);
+		setPublicationDone(false);
+		publicationFlight.current = '';
 		setStep(2);
 		setError('');
+	};
+	const archiveDraftAndReset = () => {
+		if (!actorId || busy) return;
+		const saved: SavedDraft = {
+			step,
+			intent: { ...intent, tagIds: selectedTags.map((tag) => tag.id) },
+			selectedTags,
+			parentTags,
+			operationId: operationId || undefined,
+			submitted,
+			tagOperationId: tagOperationId || undefined,
+			tagName: newTagName,
+			tagScope: newTagScope,
+			tagCreationKey: tagCreationKey || undefined,
+		};
+		try {
+			localStorage.setItem(
+				`${storageKey(actorId)}:saved:${intent.idempotencyKey}`,
+				JSON.stringify(saved),
+			);
+		} catch {
+			setError(t('Unable to keep this draft. Free browser storage and try again.'));
+			return;
+		}
+		// This starts another local form; it never cancels or changes the old
+		// server operation, which may still finish independently.
+		reset();
 	};
 
 	return (
@@ -1121,6 +1150,16 @@ const RinspaceProjectCreate: React.FC<Props> = ({ onClose, onOpen }) => {
 						</div>
 					)}
 					<div className='ui-actions' data-variant='modal'>
+						{submitted && operation?.state !== 'ready' && (
+							<button
+								type='button'
+								className='button secondary'
+								disabled={busy || !actorId}
+								onClick={archiveDraftAndReset}
+							>
+								{t('Create another')}
+							</button>
+						)}
 						{!operation && (
 							<button
 								type='button'
