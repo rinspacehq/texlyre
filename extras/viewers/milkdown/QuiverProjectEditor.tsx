@@ -43,7 +43,9 @@ export default function QuiverProjectEditor({ editor, getCurrentFilePath }: { ed
             if (view.state.doc !== context.document) throw new Error(t('The manuscript changed. Review the draft again.'));
             if (view.composing) throw new Error(t('Finish text composition before saving or applying external edits.'));
             if (selection.current) view.dispatch(view.state.tr.setSelection(selection.current.resolve(view.state.doc)));
+            const before = view.state.doc;
             insert(`\n\n![Quiver](${quiverRelativePath(context.path, assets.svgPath)})\n\n`)(ctx);
+            if (view.state.doc.eq(before)) throw new Error(t('Unable to render the Quiver diagram'));
             view.focus();
           });
           setOpen(false);

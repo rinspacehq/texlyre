@@ -1431,13 +1431,19 @@ export class FileStoreService {
 
 	/** Preserve an existing project asset, including binary images, on collision. */
 	async createFileIfAbsent(file: FileNode): Promise<ConditionalFileCreate> {
+		const requestedProjectId = this.projectId;
 		if (!this.db) await this.initialize();
+		const requestedDb = this.requireDb();
 		if (file.type !== 'file' || (typeof file.content !== 'string' && !(file.content instanceof ArrayBuffer)))
 			throw new Error(t('The file was not saved in browser storage'));
 		await quotaService.ensureSpace(this.getContentSize(file));
+		if (this.projectId !== requestedProjectId || this.db !== requestedDb)
+			throw new Error(t('Workspace changed'));
 		const db = this.requireDb();
 		const projectId = this.projectId;
 		const created = await this.guardWrite(async () => {
+			if (this.projectId !== projectId || this.db !== db)
+				throw new Error(t('Workspace changed'));
 			const tx = db.transaction(this.FILES_STORE, 'readwrite');
 			const store = tx.store;
 			const index = store.index('path');
@@ -1451,6 +1457,8 @@ export class FileStoreService {
 					store.get(file.id),
 				]);
 				const targetEntries = entriesByPath[parentPaths.length];
+				if (this.projectId !== projectId || this.db !== db)
+					throw new Error(t('Workspace changed'));
 				if ((occupiedId && occupiedId.path !== file.path) || targetEntries.some(entry => !entry.isDeleted) ||
 					entriesByPath.slice(0, -1).some(entries => {
 						const active = entries.filter(entry => !entry.isDeleted);

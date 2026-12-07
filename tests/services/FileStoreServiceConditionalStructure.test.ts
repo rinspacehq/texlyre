@@ -55,6 +55,16 @@ afterEach(async () => {
 	await deleteDB(`texlyre-project-${projectId}`);
 });
 
+test('rejects an asset write if the project changes while quota checking is pending', async () => {
+	let finishQuota!: () => void;
+	jest.mocked(quotaService.ensureSpace).mockImplementationOnce(() => new Promise<void>(resolve => { finishQuota = resolve; }));
+	const write = first.createFileIfAbsent(textFile('pending-image', '/assets/pending.svg', '<svg/>'));
+	first.setProjectId('different-project');
+	finishQuota();
+	await expect(write).rejects.toThrow('Workspace changed');
+	expect(await second.getFileByPath('/assets/pending.svg')).toBeUndefined();
+});
+
 test('atomically creates nested text paths without overwriting a competing writer', async () => {
 	const results = await Promise.all([
 		first.createTextFileIfAbsent(textFile('agent-a', '/chapters/new.tex', 'Agent A')),

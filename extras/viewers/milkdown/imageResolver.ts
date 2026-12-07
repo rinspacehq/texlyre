@@ -139,6 +139,17 @@ class ResolvedImageView implements NodeView {
 
 export function createImageResolver(getCurrentFilePath: () => string) {
 	const cache = new Map<string, Promise<string | null>>();
+	const resolve = async (src: string): Promise<string> => {
+		if (!src || isExternal(src)) return src;
+		const filePath = getCurrentFilePath();
+		const path = resolvePath(filePath, src);
+		let pending = cache.get(path);
+		if (!pending) {
+			pending = fetchBlobUrl(filePath, src);
+			cache.set(path, pending);
+		}
+		return await pending || src;
+	};
 
 	const plugin = $view(imageSchema.node, () => (node) => {
 		return new ResolvedImageView(node, getCurrentFilePath, cache);
@@ -154,5 +165,5 @@ export function createImageResolver(getCurrentFilePath: () => string) {
 		cache.clear();
 	};
 
-	return { plugin, dispose };
+	return { plugin, resolve, dispose };
 }
