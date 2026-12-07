@@ -122,8 +122,11 @@ const ProjectApp: React.FC<ProjectManagerProps> = ({
 	const [availableGroups, setAvailableGroups] = useState<string[]>([]);
 	const [localSearchQuery, setLocalSearchQuery] = useState('');
 	const [remoteSearchQuery, setRemoteSearchQuery] = useState('');
-	const [remoteCreateRequested, setRemoteCreateRequested] = useState(() =>
-		Boolean(projectHomeSource?.isEnabled() && projectHomeSource.getStartupCreateRequest?.()));
+	// The provider may finish registration after this component first mounts.
+	// Keep its startup request live until the user explicitly opens/closes it.
+	const [remoteCreateOverride, setRemoteCreateRequested] = useState<boolean>();
+	const remoteCreateRequested = remoteCreateOverride ??
+		Boolean(projectHomeSource?.isEnabled() && projectHomeSource.getStartupCreateRequest?.());
 	const [remoteRefreshEpoch, setRemoteRefreshEpoch] = useState(0);
 	const [selectedTag, setSelectedTag] = useState('');
 	const [selectedType, setSelectedType] = useState('');
