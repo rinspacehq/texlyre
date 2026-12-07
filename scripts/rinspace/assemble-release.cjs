@@ -47,7 +47,7 @@ function validateReleaseConfig(config = releaseConfig) {
 	assert.equal(config.artifact.includesDependencyNotices, true);
 	assert.equal(config.artifact.includesExternalNotices, true);
 	checkedRelative(config.artifact.filename);
-	assert.equal(config.releaseNotes.sourcePath, 'docs/rinspace/RELEASE_V35.md');
+	assert.equal(config.releaseNotes.sourcePath, 'docs/rinspace/RELEASE_V36.md');
 	checkedRelative(config.releaseNotes.sourcePath);
 	assert.equal(
 		config.releaseNotes.artifactFilename,
