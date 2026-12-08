@@ -2,6 +2,7 @@
 import type React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Editor } from '@milkdown/kit/core';
+import { createHeadingInputRule } from '@rinspacehq/markdown-writer';
 import '@milkdown/crepe/theme/common/style.css';
 import 'katex/dist/katex.min.css';
 
@@ -100,17 +101,29 @@ const MilkdownDocumentViewer: React.FC<ViewerProps> = ({
 	const [isSaving, setIsSaving] = useState(false);
 	const [isLoadingContent, setIsLoadingContent] = useState(true);
 	const [error, setError] = useState<string | null>(null);
-	const [bookCatalogScope, setBookCatalogScope] = useState<typeof identity>(null);
-	const bookCatalog = Boolean(identity && bookCatalogScope === identity);
+	const [roleScope, setRoleScope] = useState<{
+		identity: typeof identity; bookCatalog: boolean; titledDocument: boolean;
+	} | null>(null);
+	const host = pluginRegistry.getWorkspaceExtensions().host?.getCurrentContext?.();
+	const managedNonBook = host?.mode === 'managed' && host.binding.workspaceId === projectId &&
+		!host.binding.repositoryFullName?.startsWith('b/');
+	const filePath = (fileInfo.filePath || `/${fileName}`).replace(/^\//, '');
+	const roleReady = managedNonBook || !projectId || roleScope?.identity === identity;
+	const bookCatalog = Boolean(!managedNonBook && identity && roleScope?.identity === identity && roleScope.bookCatalog);
+	const titledDocument = managedNonBook
+		? Boolean(host.binding.repositoryFullName?.startsWith('a/') && filePath === 'main.md')
+		: roleScope?.identity === identity && roleScope.titledDocument;
 	useEffect(() => {
+		if (managedNonBook || !projectId) return;
 		let active = true;
-		const host = pluginRegistry.getWorkspaceExtensions().host?.getCurrentContext?.();
-		if (host?.mode === 'managed' && host.binding.workspaceId === projectId &&
-			!host.binding.repositoryFullName?.startsWith('b/')) return;
-		if (fileName === 'main.md' && projectId) void readMarkdownBook()
-			.then(() => { if (active) setBookCatalogScope(identity); }).catch(() => {});
+		void readMarkdownBook().then(snapshot => {
+			if (active) setRoleScope({ identity, bookCatalog: filePath === 'main.md',
+				titledDocument: snapshot.catalog.chapters.some(chapter => chapter.path === filePath) });
+		}).catch(() => {
+			if (active) setRoleScope({ identity, bookCatalog: false, titledDocument: false });
+		});
 		return () => { active = false; };
-	}, [identity, fileName, projectId]);
+	}, [identity, managedNonBook, filePath, projectId]);
 
 	const markdownRef = useRef('');
 	const milkdownEditorRef = useRef<Editor | null>(null);
@@ -171,8 +184,9 @@ const MilkdownDocumentViewer: React.FC<ViewerProps> = ({
 
 	const milkdownPlugins = useMemo(
 		() =>
-			enabledPluginIds.has('image-resolver') ? [imageResolver.plugin] : [],
-		[imageResolver, enabledPluginIds],
+			[...(enabledPluginIds.has('image-resolver') ? [imageResolver.plugin] : []),
+				...(titledDocument ? [createHeadingInputRule('first-block')] : [])],
+		[imageResolver, enabledPluginIds, titledDocument],
 	);
 
 	const handlePaste = useMemo(
@@ -487,7 +501,7 @@ const MilkdownDocumentViewer: React.FC<ViewerProps> = ({
 					</div>
 				)}
 
-				{isLoadingContent ? (
+				{isLoadingContent || !roleReady ? (
 					<div className='ui-message' data-spacing='inset'>
 						{t('Loading Markdown…')}
 					</div>

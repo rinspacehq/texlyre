@@ -3,6 +3,7 @@
 const React = require('react');
 
 module.exports = {
+	createHeadingInputRule: () => () => async () => () => {},
 	DocumentEditor: React.forwardRef(function DocumentEditor(props, ref) {
 		React.useImperativeHandle(ref, () => ({
 			flush: () => props.markdown,

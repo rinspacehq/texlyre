@@ -33,6 +33,8 @@ module.exports = {
 		'^@milkdown/(.*)$': '<rootDir>/tests/mocks/milkdown.js',
 		'^@rinspacehq/markdown-writer/document$':
 			'<rootDir>/tests/mocks/markdown-writer-document.cjs',
+		'^@rinspacehq/markdown-writer$':
+			'<rootDir>/tests/mocks/markdown-writer-document.cjs',
 		'^katex$': '<rootDir>/tests/mocks/katex.js',
 		'^remark-math$': '<rootDir>/tests/mocks/remark-math.js',
 		'^remark-frontmatter$': '<rootDir>/tests/mocks/remark-frontmatter.js',

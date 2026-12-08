@@ -71,6 +71,7 @@ export default function RinspacePublishToolbar({ projectId, runtime }: Props) {
 	};
 	const prepareSource = async (input: ProjectManagementIntent) => {
 		assertCurrent();
+		setNotice('');
 		releaseActivity.current = rinspaceAuthoringActivity.acquire(projectId!);
 		await saveProjectEditorDrafts(projectId!);
 		if (project?.contentType === 'book' && project.management?.sourceFormat === 'markdown') {
@@ -88,7 +89,9 @@ export default function RinspacePublishToolbar({ projectId, runtime }: Props) {
 		return { sourceCommit: result.canonicalOid };
 	};
 	const accept = async (result: ProjectManagementResult) => {
-		setPending(result);
+		// A synchronous draft/metadata save has nothing to poll. Retaining that
+		// receipt here hides the form forever, including after reopening the modal.
+		setPending(result.publicationPending ? result : null);
 		try {
 			assertCurrent();
 			if (editorDraftService.listDirty(projectId!).length || (await gitService.getChanges(projectId!)).length)
@@ -120,29 +123,38 @@ export default function RinspacePublishToolbar({ projectId, runtime }: Props) {
 		let timer: ReturnType<typeof setTimeout>;
 		const poll = async () => {
 			try {
+				const context = runtime.getCurrentContext();
+				const session = await loadRinspaceSession(globalThis.fetch, controller.signal);
+				if (controller.signal.aborted || context !== runtime.getCurrentContext() ||
+					session.user.id !== context?.identity.actorId) return;
 				const response = await fetch(`/api/content/${encodeURIComponent(project.management!.slug)}/publication-progress`, { credentials: 'include', cache: 'no-store', signal: controller.signal });
+				// The progress API returns 204 after a publication has settled. The
+				// author may reach this poll after the last progress event disappeared.
+				// Only the exact active HTML/PDF pair can confirm that case.
+				let verifyActivation = response.ok && response.status === 204;
 				if (response.ok && response.status !== 204) {
 					const value = await response.json() as { state: string; author?: {sourceCommit?: string}; failure?: {message: string} };
 					if (value.author?.sourceCommit === pending.pendingCommit) {
-						if (value.state === 'published') {
-							const options = { credentials: 'include' as const, cache: 'no-store' as const, signal: controller.signal };
-							const kind = project.contentType === 'book' ? 'book' : 'article';
-							const [content, pdf] = await Promise.all([
-								fetch(`/api/content/${encodeURIComponent(project.management!.slug)}`, options),
-								pending.publicationStatus === 'draft' ? Promise.resolve(null) : fetch(`/api/publications/${kind}/${project.management!.contentId}/pdf`, options),
-							]);
-							if (content.ok && (!pdf || pdf.ok)) {
-								const detail = await content.json() as { publicationCommit?: string; publicationPending?: boolean };
-								const edition = pdf ? await pdf.json() as {sourceRevision?: string; sha256: string} : null;
-								if (detail.publicationCommit === pending.pendingCommit && !detail.publicationPending &&
-									(!edition || edition.sourceRevision === `git:${pending.pendingCommit}` && /^[0-9a-f]{64}$/.test(edition.sha256))) {
-									setNotice(pending.publicationStatus === 'draft' ? t('Draft saved') : t('Published'));
-									setEpoch(value => value + 1);
-									setPending(null); return;
-								}
-							}
-						}
+						verifyActivation = value.state === 'published';
 						if (value.state === 'failed' || value.state === 'superseded') { setNotice(value.failure?.message || t('Publication failed')); setPending(null); return; }
+					}
+				}
+				if (verifyActivation) {
+					const options = { credentials: 'include' as const, cache: 'no-store' as const, signal: controller.signal };
+					const kind = project.contentType === 'book' ? 'book' : 'article';
+					const [content, pdf] = await Promise.all([
+						fetch(`/api/content/${encodeURIComponent(project.management!.slug)}`, options),
+						pending.publicationStatus === 'draft' ? Promise.resolve(null) : fetch(`/api/publications/${kind}/${project.management!.contentId}/pdf`, options),
+					]);
+					if (content.ok && (!pdf || pdf.ok)) {
+						const detail = await content.json() as { publicationCommit?: string; publicationPending?: boolean };
+						const edition = pdf ? await pdf.json() as {sourceRevision?: string; sha256: string} : null;
+						if (!controller.signal.aborted && detail.publicationCommit === pending.pendingCommit && !detail.publicationPending &&
+							(!edition || edition.sourceRevision === `git:${pending.pendingCommit}` && /^[0-9a-f]{64}$/.test(edition.sha256))) {
+							setNotice(pending.publicationStatus === 'draft' ? t('Draft saved') : t('Published'));
+							setEpoch(value => value + 1);
+							setPending(null); return;
+						}
 					}
 				}
 			} catch { /* A temporary connection failure preserves the pending result. */ }
@@ -150,7 +162,7 @@ export default function RinspacePublishToolbar({ projectId, runtime }: Props) {
 		};
 		void poll();
 		return () => { controller.abort(); clearTimeout(timer); };
-	}, [pending, project]);
+	}, [pending, project, runtime]);
 	if (!project?.management) return null;
 	return <>
 		{projectId && runtime.getCurrentContext()?.identity.actorId && <RinspaceLegacyDraftRecovery key={`${projectId}:${runtime.getCurrentContext()!.identity.actorId}`}

@@ -8,12 +8,20 @@ import { editorDraftService } from '@src/services/EditorDraftService';
 const browserBytes = (text: string): ArrayBuffer => new Uint8Array(new TextEncoder().encode(text)).buffer as ArrayBuffer;
 
 const mockMounts: Array<{ fileId: string; markdown: string }> = [];
+const mockHeadingRule = jest.fn((_mode: string) => () => async () => () => {});
+let mockHostCoordinate: string | undefined;
+const mockReadBook = jest.fn((): Promise<{ catalog: { chapters: { path: string }[] } }> => Promise.reject(new Error('not a book')));
+// This package exposes ESM imports; the CJS host suite verifies its wiring here.
+// Actual input transactions are exercised in the browser with the release package.
+jest.mock('@rinspacehq/markdown-writer', () => ({ createHeadingInputRule: (mode: string) => mockHeadingRule(mode) }), { virtual: true });
 const mockSettings = { getSetting: () => ({ value: false }) };
 const mockProperties = { getProperty: () => 'text', setProperty: jest.fn(), registerProperty: jest.fn() };
 jest.mock('@src/hooks/useSettings', () => ({ useSettings: () => mockSettings }));
 jest.mock('@src/hooks/useProperties', () => ({ useProperties: () => mockProperties }));
 jest.mock('@src/hooks/usePluginFileInfo', () => ({ usePluginFileInfo: (id: string, name: string) => ({ filePath: '/' + name, fileName: name, fileSize: 1 }) }));
-jest.mock('@src/plugins/PluginRegistry', () => ({ pluginRegistry: { getWorkspaceExtensions: () => ({}) } }));
+jest.mock('@src/plugins/PluginRegistry', () => ({ pluginRegistry: { getWorkspaceExtensions: () => mockHostCoordinate ? {
+	host: { getCurrentContext: () => ({ mode: 'managed', binding: { workspaceId: 'switch-project', repositoryFullName: mockHostCoordinate } }) },
+} : {} } }));
 jest.mock('@src/services/FileStoreService', () => ({ fileStoreService: { getCurrentProjectId: () => 'switch-project', updateFileContent: jest.fn(async () => ({})) } }));
 jest.mock('@src/services/HostFileEditorService', () => ({ hostFileEditorService: { registerAdapter: () => () => {} } }));
 jest.mock('@extras/viewers/milkdown/imageResolver', () => ({ createImageResolver: () => ({ dispose: () => {} }) }));
@@ -22,17 +30,37 @@ jest.mock('@extras/viewers/milkdown/settings', () => ({ getEnabledMilkdownPlugin
 jest.mock('@extras/viewers/milkdown/MilkdownViewerPlugin', () => ({ PLUGIN_NAME: 'Markdown', PLUGIN_VERSION: 'test' }));
 jest.mock('@extras/viewers/milkdown/milkdownSetup', () => ({ readMarkdown: jest.fn(), applyMarkdownHostEdits: jest.fn() }));
 jest.mock('@extras/viewers/milkdown/MilkdownEditor', () => () => null);
-jest.mock('@extras/viewers/milkdown/MarkdownBookFiles', () => ({ readMarkdownBook: () => Promise.reject(new Error('not a book')) }));
-jest.mock('@extras/viewers/milkdown/MilkdownTextPane', () => ({ __esModule: true, default: (props: { fileId: string; markdown: string; onChange: (text: string) => void; registerView: (read: () => string) => void }) => {
+jest.mock('@extras/viewers/milkdown/MarkdownBookFiles', () => ({ readMarkdownBook: () => mockReadBook() }));
+jest.mock('@extras/viewers/milkdown/MilkdownTextPane', () => ({ __esModule: true, default: function MockSourcePane({ fileId, markdown, onChange, registerView }: { fileId: string; markdown: string; onChange: (text: string) => void; registerView: (read: () => string) => void }) {
 	const [text, setText] = useState(() => {
-		mockMounts.push({ fileId: props.fileId, markdown: props.markdown });
-		return props.markdown;
+		mockMounts.push({ fileId, markdown });
+		return markdown;
 	});
-	useEffect(() => { props.registerView(() => text); }, [props.registerView, text]);
-	return <textarea aria-label='source' value={text} onChange={event => { setText(event.target.value); props.onChange(event.target.value); }} />;
+	useEffect(() => { registerView(() => text); }, [registerView, text]);
+	return <textarea aria-label='source' value={text} onChange={event => { setText(event.target.value); onChange(event.target.value); }} />;
 } }));
 
-beforeEach(() => { mockMounts.length = 0; for (const fileId of ['article', 'catalog']) editorDraftService.discard({ projectId: 'switch-project', fileId }); });
+beforeEach(() => {
+	mockMounts.length = 0; mockHeadingRule.mockClear(); mockHostCoordinate = undefined;
+	mockReadBook.mockReset().mockRejectedValue(new Error('not a book'));
+	for (const fileId of ['article', 'catalog']) editorDraftService.discard({ projectId: 'switch-project', fileId });
+});
+
+test.each([
+	['a/42', 'main.md', false, true],
+	['a/42', 'README.md', false, false],
+	['b/43', 'chapter.md', true, true],
+	['b/43', 'notes.md', true, false],
+	[undefined, 'chapter.md', true, true],
+	[undefined, 'README.md', false, false],
+] as const)('scopes the shared heading rule to authored documents: %s %s', async (coordinate, name, book, titled) => {
+	mockHostCoordinate = coordinate;
+	if (book) mockReadBook.mockResolvedValue({ catalog: { chapters: [{ path: 'chapter.md' }] } });
+	render(<MilkdownViewer fileId='article' fileName={name} content={browserBytes('# Original\n')} />);
+	await screen.findByLabelText('source');
+	if (titled) expect(mockHeadingRule).toHaveBeenCalledWith('first-block');
+	else expect(mockHeadingRule).not.toHaveBeenCalled();
+});
 
 test('isolates file-switch initialization and retains each unsaved draft instead of leaking the previous document', async () => {
 	const articleText = '# Article\nOriginal';
