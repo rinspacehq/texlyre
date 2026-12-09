@@ -7,6 +7,12 @@ const response = (body: unknown, status = 200): Response => ({
 	json: async () => body,
 }) as Response;
 
+const nativeSession = {
+	status: 'authenticated', csrfToken: 'csrf-proof',
+	user: { id: 'rin-user-1', sessionEpoch: 2, identityVersion: 3 },
+	currentSession: { sid: 'session-1', version: 4 },
+};
+
 describe('Rinspace Git remote provider', () => {
 	const originalFetch = global.fetch;
 	const rinspaceGitRemoteProvider = createRinspaceGitRemoteProvider();
@@ -137,6 +143,60 @@ describe('Rinspace Git remote provider', () => {
 		expect(
 			rinspaceGitRemoteProvider.smartHttp?.repositoryUrl('owner/book'),
 		).toBe('http://localhost/repos/owner/book.git');
+	});
+
+	it('restores Native access when Gitea accepts its runtime cookie but the branch read rejects access', async () => {
+		const renewed = { ...nativeSession, csrfToken: 'renewed-proof', currentSession: { ...nativeSession.currentSession, version: 5 } };
+		const restoring = { status: 'restoring', csrfToken: 'refresh-proof' };
+		const queue = [response(nativeSession), response(null, 204), response(null), response(null, 401),
+			response(restoring), response(restoring), response(null), response(renewed), response(null, 204), response(null),
+			response({ schemaVersion: 'rinspace-editor-projects/v1', remoteHead: 'b'.repeat(40) })];
+		const request = jest.fn(async () => queue.shift()!) as jest.MockedFunction<typeof fetch>;
+		global.fetch = request;
+		await expect(rinspaceGitRemoteProvider.historyTransport.getHead('', 'owner/book', 'release')).resolves.toBe('b'.repeat(40));
+		expect(request.mock.calls.filter(([path]) => String(path).includes('/projects/'))).toHaveLength(2);
+		expect(request.mock.calls.filter(([path]) => path === '/api/identity/v1/session/refresh')).toHaveLength(1);
+		expect(request.mock.calls[8][1]?.headers).toEqual({ 'X-Rinspace-CSRF': 'renewed-proof' });
+		expect(request.mock.calls.some(([path]) => String(path).includes('git-receive-pack'))).toBe(false);
+	});
+
+	it.each([
+		{ ...nativeSession, user: { ...nativeSession.user, id: 'another-user' } },
+		{ ...nativeSession, user: { ...nativeSession.user, sessionEpoch: 3 } },
+		{ ...nativeSession, user: { ...nativeSession.user, identityVersion: 4 } },
+		{ ...nativeSession, currentSession: { ...nativeSession.currentSession, sid: 'another-session' } },
+	])('does not bind a replacement authority when recovering a branch read', async (replacement) => {
+		const queue = [response(nativeSession), response(null, 204), response(null), response(null, 401), response(replacement)];
+		const request = jest.fn(async () => queue.shift()!) as jest.MockedFunction<typeof fetch>;
+		global.fetch = request;
+		await expect(rinspaceGitRemoteProvider.historyTransport.getHead('', 'owner/book', 'main')).rejects.toThrow('Rinspace account changed');
+		expect(request).toHaveBeenCalledTimes(5);
+		expect(request.mock.calls.filter(([path]) => path === '/api/gitea/sso')).toHaveLength(1);
+	});
+
+	it('retains genuine sign-out when the branch read rejects access', async () => {
+		const queue = [response(nativeSession), response(null, 204), response(null), response(null, 401), response({ status: 'anonymous' })];
+		const request = jest.fn(async () => queue.shift()!) as jest.MockedFunction<typeof fetch>;
+		global.fetch = request;
+		await expect(rinspaceGitRemoteProvider.historyTransport.getHead('', 'owner/book', 'main')).rejects.toThrow('sign-in is required');
+		expect(request).toHaveBeenCalledTimes(5);
+	});
+
+	it('does not retry a branch read more than once', async () => {
+		const queue = [response(nativeSession), response(null, 204), response(null), response(null, 401),
+			response(nativeSession), response(null, 204), response(null), response(null, 401)];
+		const request = jest.fn(async () => queue.shift()!) as jest.MockedFunction<typeof fetch>;
+		global.fetch = request;
+		await expect(rinspaceGitRemoteProvider.historyTransport.getHead('', 'owner/book', 'main')).rejects.toThrow('sign-in is required');
+		expect(request).toHaveBeenCalledTimes(8);
+	});
+
+	it.each([403, 503])('does not retry a branch read rejected with HTTP %i', async (status) => {
+		const queue = [response(nativeSession), response(null, 204), response(null), response(null, status)];
+		const request = jest.fn(async () => queue.shift()!) as jest.MockedFunction<typeof fetch>;
+		global.fetch = request;
+		await expect(rinspaceGitRemoteProvider.historyTransport.getHead('', 'owner/book', 'main')).rejects.toThrow();
+		expect(request).toHaveBeenCalledTimes(4);
 	});
 
 	it('lists repositories and branches through the Editor BFF', async () => {

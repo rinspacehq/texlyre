@@ -235,8 +235,10 @@ export function loadRinspaceSession(
 export async function ensureRinspaceGitSession(
 	fetcher: typeof fetch = fetch,
 	signal?: AbortSignal,
+	expectedSession?: RinspaceNativeSession,
 ): Promise<RinspaceNativeSession> {
 	let session = await loadRinspaceSession(fetcher, signal);
+	if (expectedSession) assertSameSession(expectedSession, session);
 	const bind = () => fetcher('/api/gitea/sso', {
 		method: 'POST',
 		credentials: 'include',
@@ -251,12 +253,7 @@ export async function ensureRinspaceGitSession(
 		// restoration and an authority check. Never replay uncertain SSO or Git
 		// writes, or carry this operation into a replacement login.
 		const recovered = await loadRinspaceSession(fetcher, signal);
-		if (
-			recovered.user.id !== session.user.id ||
-			recovered.user.sessionEpoch !== session.user.sessionEpoch ||
-			recovered.user.identityVersion !== session.user.identityVersion ||
-			recovered.currentSession.sid !== session.currentSession.sid
-		) throw new Error('Rinspace account changed. Reopen project management for the current account.');
+		assertSameSession(session, recovered);
 		signal?.throwIfAborted();
 		session = recovered;
 		response = await bind();
@@ -286,4 +283,13 @@ export async function ensureRinspaceGitSession(
 			`Gitea web session initialization failed (${bootstrap.status})`,
 		);
 	return session;
+}
+
+function assertSameSession(expected: RinspaceNativeSession, current: RinspaceNativeSession): void {
+	if (
+		current.user.id !== expected.user.id ||
+		current.user.sessionEpoch !== expected.user.sessionEpoch ||
+		current.user.identityVersion !== expected.user.identityVersion ||
+		current.currentSession.sid !== expected.currentSession.sid
+	) throw new Error('Rinspace account changed. Reopen project management for the current account.');
 }

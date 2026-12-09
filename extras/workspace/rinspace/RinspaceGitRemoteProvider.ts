@@ -88,10 +88,21 @@ async function getHead(repositoryId: string, branch: string): Promise<string | n
 	try {
 		// Refresh the HttpOnly Smart HTTP session immediately before Git transport
 		// uses it. Repository metadata still comes from the token-hiding Editor BFF.
-		await ensureRinspaceGitSession();
-		const result = await request<ResolvedProjectWire>(
+		const session = await ensureRinspaceGitSession();
+		const readHead = () => request<ResolvedProjectWire>(
 			`/${segment(owner)}/${segment(repository)}?ref=${segment(branch)}`,
 		);
+		let result: ResolvedProjectWire;
+		try {
+			result = await readHead();
+		} catch (error) {
+			if ((error as { status?: number }).status !== 401) throw error;
+			// Gitea may accept its existing runtime cookie even after Native access
+			// expires. Restore the same parent identity before retrying this safe
+			// BFF read once; no Smart HTTP write has started at this point.
+			await ensureRinspaceGitSession(globalThis.fetch, undefined, session);
+			result = await readHead();
+		}
 		requireSchema(result);
 		return result.remoteHead;
 	} catch (error) {
