@@ -236,14 +236,31 @@ export async function ensureRinspaceGitSession(
 	fetcher: typeof fetch = fetch,
 	signal?: AbortSignal,
 ): Promise<RinspaceNativeSession> {
-	const session = await loadRinspaceSession(fetcher, signal);
-	const response = await fetcher('/api/gitea/sso', {
+	let session = await loadRinspaceSession(fetcher, signal);
+	const bind = () => fetcher('/api/gitea/sso', {
 		method: 'POST',
 		credentials: 'include',
 		cache: 'no-store',
 		headers: { 'X-Rinspace-CSRF': session.csrfToken },
 		...(signal ? { signal } : {}),
 	});
+	let response = await bind();
+	if (response.status === 401) {
+		// Access can expire after the Native check but before SSO reaches the
+		// server. Only retry an explicitly rejected binding, after normal Native
+		// restoration and an authority check. Never replay uncertain SSO or Git
+		// writes, or carry this operation into a replacement login.
+		const recovered = await loadRinspaceSession(fetcher, signal);
+		if (
+			recovered.user.id !== session.user.id ||
+			recovered.user.sessionEpoch !== session.user.sessionEpoch ||
+			recovered.user.identityVersion !== session.user.identityVersion ||
+			recovered.currentSession.sid !== session.currentSession.sid
+		) throw new Error('Rinspace account changed. Reopen project management for the current account.');
+		signal?.throwIfAborted();
+		session = recovered;
+		response = await bind();
+	}
 	if (!response.ok) {
 		if (response.status === 401)
 			throw new Error('Rinspace sign-in is required');

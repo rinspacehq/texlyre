@@ -53,6 +53,86 @@ describe('Rinspace browser session', () => {
 		await expect(loadRinspaceSession(request)).rejects.toThrow('CSRF proof is unavailable');
 	});
 
+	it('restores access that expires between the identity check and the rejected SSO request', async () => {
+		const renewed = { ...session, csrfToken: 'renewed-proof', currentSession: { ...session.currentSession, version: 5 } };
+		const restoring = { status: 'restoring', csrfToken: 'refresh-proof' };
+		const queue = [response(session), response(null, 401), response(restoring), response(restoring), response(null), response(renewed), response(null, 204), response(null)];
+		const request = jest.fn(async () => queue.shift()!) as jest.MockedFunction<typeof fetch>;
+		await expect(ensureRinspaceGitSession(request)).resolves.toEqual(renewed);
+		expect(request.mock.calls.map(([path]) => path)).toEqual([
+			'/api/identity/v1/session', '/api/gitea/sso', '/api/identity/v1/session',
+			'/api/identity/v1/session', '/api/identity/v1/session/refresh',
+			'/api/identity/v1/session', '/api/gitea/sso', '/repos/',
+		]);
+		expect(request.mock.calls[6][1]?.headers).toEqual({ 'X-Rinspace-CSRF': 'renewed-proof' });
+	});
+
+	it.each([
+		{ ...session, user: { ...session.user, id: 'another-user' } },
+		{ ...session, user: { ...session.user, sessionEpoch: 3 } },
+		{ ...session, user: { ...session.user, identityVersion: 4 } },
+		{ ...session, currentSession: { ...session.currentSession, sid: 'another-session' } },
+	])('does not bind a replacement identity or session after a rejected SSO request', async (replacement) => {
+		const queue = [response(session), response(null, 401), response(replacement)];
+		const request = jest.fn(async () => queue.shift()!) as jest.MockedFunction<typeof fetch>;
+		await expect(ensureRinspaceGitSession(request)).rejects.toThrow('Rinspace account changed');
+		expect(request).toHaveBeenCalledTimes(3);
+	});
+
+	it('does not retry SSO after a genuine sign-out', async () => {
+		const queue = [response(session), response(null, 401), response({ status: 'anonymous' })];
+		const request = jest.fn(async () => queue.shift()!) as jest.MockedFunction<typeof fetch>;
+		await expect(ensureRinspaceGitSession(request)).rejects.toThrow('sign-in is required');
+		expect(request).toHaveBeenCalledTimes(3);
+	});
+
+	it('bounds recovery to one explicitly rejected SSO request', async () => {
+		const queue = [response(session), response(null, 401), response(session), response(null, 401)];
+		const request = jest.fn(async () => queue.shift()!) as jest.MockedFunction<typeof fetch>;
+		await expect(ensureRinspaceGitSession(request)).rejects.toThrow('sign-in is required');
+		expect(request).toHaveBeenCalledTimes(4);
+	});
+
+	it.each([403, 409, 503])('does not replay SSO for HTTP %i', async (status) => {
+		const queue = [response(session), response(null, status)];
+		const request = jest.fn(async () => queue.shift()!) as jest.MockedFunction<typeof fetch>;
+		await expect(ensureRinspaceGitSession(request)).rejects.toThrow(`binding failed (${status})`);
+		expect(request).toHaveBeenCalledTimes(2);
+	});
+
+	it('does not replay SSO after an uncertain network failure', async () => {
+		const request = jest.fn(async (path) => {
+			if (path === '/api/gitea/sso') throw new TypeError('Network unavailable');
+			return response(session);
+		}) as jest.MockedFunction<typeof fetch>;
+		await expect(ensureRinspaceGitSession(request)).rejects.toThrow('Network unavailable');
+		expect(request).toHaveBeenCalledTimes(2);
+	});
+
+	it('respects logout intent that starts during the handoff', async () => {
+		const request = jest.fn(async (path) => {
+			if (path === '/api/gitea/sso') {
+				localStorage.setItem('rinspace-logout-pending', 'logout-request');
+				return response(null, 401);
+			}
+			return response(session);
+		}) as jest.MockedFunction<typeof fetch>;
+		await expect(ensureRinspaceGitSession(request)).rejects.toThrow('sign-in is required');
+		expect(request).toHaveBeenCalledTimes(2);
+	});
+
+	it('does not rebind after its caller aborts during recovery', async () => {
+		const controller = new AbortController();
+		let checks = 0;
+		const request = jest.fn(async (path) => {
+			if (path === '/api/gitea/sso') return response(null, 401);
+			if (++checks === 2) controller.abort(new Error('Publish cancelled'));
+			return response(session);
+		}) as jest.MockedFunction<typeof fetch>;
+		await expect(ensureRinspaceGitSession(request, controller.signal)).rejects.toThrow('Publish cancelled');
+		expect(request).toHaveBeenCalledTimes(3);
+	});
+
 	it('completes one cold web-cookie round trip without replaying SSO or Git writes', async () => {
 		const queue = [response(session), response(null,204), response(null,401), response(null)];
 		const request = jest.fn(async () => queue.shift()!) as jest.MockedFunction<typeof fetch>;
