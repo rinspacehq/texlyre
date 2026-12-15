@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { catalogProject, type ProjectWire } from '@extras/workspace/rinspace/RinspaceProjectCatalog';
-import { publicationRead, publishManagedProject } from '@extras/workspace/rinspace/RinspacePublication';
+import { publicationIsActive, publicationRead, publishManagedProject } from '@extras/workspace/rinspace/RinspacePublication';
 import { loadRinspaceSession, RinspaceSignInRequiredError, type RinspaceNativeSession } from '@extras/workspace/rinspace/RinspaceSession';
 import type { ProjectManagementIntent } from '@extras/workspace/rinspace/RinspaceProjectCreation';
 
@@ -163,4 +163,60 @@ test('a stalled safe status read times out without making a write', async () => 
 		const checked = expect(publicationRead('/api/content/owned/publication-progress', new AbortController().signal)).rejects.toThrow('timed out');
 		await jest.advanceTimersByTimeAsync(15_000); await checked;
 	} finally { jest.useRealTimers(); }
+});
+
+function stallResponseBody() {
+ let received: AbortSignal | undefined;
+ global.fetch = jest.fn(async (_url, options) => {
+  received = options?.signal || undefined;
+  return { ok: true, status: 200, json: () => new Promise((_resolve, reject) => {
+   received?.addEventListener('abort', () => reject(received?.reason), { once: true });
+  }) } as Response;
+ });
+ return () => received;
+}
+
+test('the safe read deadline also bounds a body which stalls after successful headers', async () => {
+ jest.useFakeTimers();
+ try {
+  const received = stallResponseBody();
+  let outcome = 'pending', failure: unknown;
+  const reading = publicationRead('/api/content/owned/publication-progress', new AbortController().signal)
+   .then(value => value.json()).then(() => { outcome = 'resolved'; }, error => { outcome = 'rejected'; failure = error; });
+  await jest.advanceTimersByTimeAsync(15_000);
+  expect(outcome).toBe('rejected');
+  expect(failure).toBeInstanceOf(Error);
+  expect((failure as Error).message).toContain('timed out');
+  expect(received()?.aborted).toBe(true);
+  await reading;
+ } finally { jest.useRealTimers(); }
+});
+
+test('project cancellation still aborts the response body after its headers arrived', async () => {
+ jest.useFakeTimers();
+ try {
+  const received = stallResponseBody(), controller = new AbortController();
+  let failure: unknown;
+  const reading = publicationRead('/api/content/owned/publication-progress', controller.signal)
+   .then(value => value.json()).catch(error => { failure = error; });
+  await jest.advanceTimersByTimeAsync(0);
+  controller.abort(new Error('Project changed'));
+  await jest.advanceTimersByTimeAsync(0);
+  expect(received()?.aborted).toBe(true);
+  expect((failure as Error)?.message).toBe('Project changed');
+  await reading;
+ } finally { jest.useRealTimers(); }
+});
+
+test('an already cancelled project does not start another safe read', async () => {
+ const controller = new AbortController();controller.abort(new Error('Project changed'));
+ global.fetch = jest.fn(async () => response({}));
+ await expect(publicationRead('/api/content/owned/publication-progress', controller.signal)).rejects.toThrow('Project changed');
+ expect(fetch).not.toHaveBeenCalled();
+});
+
+
+test.each([{ body: null, status: 200 }, { body: undefined, status: 204 }])('missing PDF evidence cannot confirm publication: %p', async pdf => {
+ global.fetch = jest.fn(async url => String(url).endsWith('/pdf') ? response(pdf.body, pdf.status) : response({ publicationCommit: source, publicationPending: false }));
+ await expect(publicationIsActive(project, source, 'published', new AbortController().signal)).resolves.toBe(false);
 });

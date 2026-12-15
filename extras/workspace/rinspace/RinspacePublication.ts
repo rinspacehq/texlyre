@@ -27,17 +27,23 @@ function waitForProjection(delay: number, signal: AbortSignal): Promise<void> {
 }
 
 /** Bound safe reads; an uncertain write is never repeated here. */
-export async function publicationRead(path: string, signal: AbortSignal): Promise<Response> {
+export async function publicationRead(path: string, signal: AbortSignal): Promise<Pick<Response, 'ok' | 'status' | 'json'>> {
+	signal.throwIfAborted();
 	const controller = new AbortController();
 	const abort = () => controller.abort(signal.reason);
 	if (signal.aborted) abort();
 	else signal.addEventListener('abort', abort, { once: true });
 	const timer = setTimeout(() => controller.abort(new Error('Publication status request timed out')), 15_000);
 	try {
-		return await fetch(path, { credentials: 'include', cache: 'no-store', signal: controller.signal });
+		const response = await fetch(path, { credentials: 'include', cache: 'no-store', signal: controller.signal });
+		// Fetch resolves at headers. Keep the deadline and cancellation relay
+		// through JSON consumption, then expose the buffered status response.
+		const value: unknown = response.ok && response.status !== 204 ? await response.json() : undefined;
+		return { ok: response.ok, status: response.status, json: async () => value };
 	} finally {
 		clearTimeout(timer);
 		signal.removeEventListener('abort', abort);
+		controller.abort();
 	}
 }
 
@@ -48,11 +54,11 @@ export async function publicationIsActive(project: WorkspaceCatalogProject, comm
 		publicationRead(`/api/content/${encodeURIComponent(project.management.slug)}`, signal),
 		status === 'draft' ? Promise.resolve(null) : publicationRead(`/api/publications/${kind}/${project.management.contentId}/pdf`, signal),
 	]);
-	if (!content.ok || pdf && !pdf.ok) return false;
+	if (!content.ok || content.status === 204 || pdf && (!pdf.ok || pdf.status === 204)) return false;
 	const detail = await content.json() as { publicationCommit?: string; publicationPending?: boolean };
 	const edition = pdf ? await pdf.json() as { sourceRevision?: string; sha256?: string } : null;
 	return detail.publicationCommit === commit && !detail.publicationPending &&
-		(!edition || edition.sourceRevision === `git:${commit}` && /^[0-9a-f]{64}$/.test(edition.sha256 || ''));
+		(status === 'draft' || Boolean(edition && edition.sourceRevision === `git:${commit}` && /^[0-9a-f]{64}$/.test(edition.sha256 || '')));
 }
 
 export function publicationMatchesIntent(project: WorkspaceCatalogProject, input: ProjectManagementIntent): boolean {
