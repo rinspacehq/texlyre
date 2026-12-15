@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type React from 'react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { t } from '@/i18n';
 import { CloseIcon } from '@/components/common/Icons';
@@ -20,10 +20,13 @@ import {
 interface Props {
 	project: WorkspaceCatalogProject;
 	onClose(): void;
-	onSaved(result: ProjectManagementResult): void | Promise<void>;
+	onSaved(result: ProjectManagementResult, acceptedProject?: WorkspaceCatalogProject): void | Promise<void>;
 	beforeSave?(input: ProjectManagementIntent, signal: AbortSignal): Promise<Partial<ProjectManagementIntent>>;
 	publishSource?: boolean;
 	onBusyChange?(busy: boolean): void;
+	busyLabel?: string;
+	disabled?: boolean;
+	saveProject?(input: ProjectManagementIntent, signal: AbortSignal): Promise<ProjectManagementResult>;
 }
 
 const RinspaceProjectEdit: React.FC<Props> = ({
@@ -33,6 +36,9 @@ const RinspaceProjectEdit: React.FC<Props> = ({
 	beforeSave,
 	publishSource,
 	onBusyChange,
+	busyLabel,
+	disabled = false,
+	saveProject,
 }) => {
 	const management = project.management;
 	const [actorId, setActorId] = useState('');
@@ -58,6 +64,8 @@ const RinspaceProjectEdit: React.FC<Props> = ({
 	const [query, setQuery] = useState('');
 	const [matches, setMatches] = useState<BindableTag[]>([]);
 	const [busy, setBusy] = useState(false);
+	const saving = useRef(false);
+	const blocked = busy || disabled;
 	useEffect(() => { onBusyChange?.(busy); }, [busy, onBusyChange]);
 	const [error, setError] = useState('');
 	const kind = (
@@ -115,7 +123,8 @@ const RinspaceProjectEdit: React.FC<Props> = ({
 		);
 
 	const save = async () => {
-		if (!title.trim() || !actorId || busy) return;
+		if (!title.trim() || !actorId || blocked || saving.current) return;
+		saving.current = true;
 		setBusy(true);
 		setError('');
 		const controller = new AbortController();
@@ -129,13 +138,20 @@ const RinspaceProjectEdit: React.FC<Props> = ({
 					tagIds: selectedTags.map((tag) => tag.id),
 			};
 			const source = await beforeSave?.(input, controller.signal);
-			const result = await updateProject(
+			const prepared = { ...input, ...source };
+			const result = saveProject ? await saveProject(prepared, controller.signal) : await updateProject(
 				project.id,
-				{ ...input, ...source },
+				prepared,
 				controller.signal,
 				actorId,
 			);
-			await onSaved(result);
+			await onSaved(result, {
+				...project, name: input.title, description: input.excerpt,
+				management: { ...management, excerpt: input.excerpt, coverUrl: input.coverRef,
+					sourceVisibility: input.sourceVisibility, publicationStatus: input.publicationStatus,
+					tags: selectedTags.map(({ id, displayName }) => ({ id, displayName })),
+				},
+			});
 		} catch (cause) {
 			setError(
 				cause instanceof Error
@@ -143,6 +159,7 @@ const RinspaceProjectEdit: React.FC<Props> = ({
 					: t('Project update unavailable'),
 			);
 		} finally {
+			saving.current = false;
 			setBusy(false);
 		}
 	};
@@ -174,6 +191,7 @@ const RinspaceProjectEdit: React.FC<Props> = ({
 				<input
 					className='ui-field-control'
 					maxLength={180}
+					disabled={blocked}
 					value={title}
 					onChange={(event) => setTitle(event.target.value)}
 				/>
@@ -183,6 +201,7 @@ const RinspaceProjectEdit: React.FC<Props> = ({
 				<textarea
 					className='ui-field-control'
 					maxLength={240}
+					disabled={blocked}
 					value={excerpt}
 					onChange={(event) => setExcerpt(event.target.value)}
 				/>
@@ -193,6 +212,7 @@ const RinspaceProjectEdit: React.FC<Props> = ({
 					<select
 						className='ui-field-control'
 						value={visibility}
+						disabled={blocked}
 						onChange={(event) =>
 							setVisibility(event.target.value as 'private' | 'open')
 						}
@@ -206,6 +226,7 @@ const RinspaceProjectEdit: React.FC<Props> = ({
 					<select
 						className='ui-field-control'
 						value={publicationStatus}
+						disabled={blocked}
 						onChange={(event) =>
 							setPublicationStatus(event.target.value as 'draft' | 'published')
 						}
@@ -219,7 +240,7 @@ const RinspaceProjectEdit: React.FC<Props> = ({
 				<span className='ui-field-label'>{t('Cover image')}</span>
 				<RinspaceCoverField
 					actorId={actorId}
-					disabled={busy || !actorId}
+					disabled={blocked || !actorId}
 					kind={kind}
 					value={coverRef}
 					onChange={setCoverRef}
@@ -233,6 +254,7 @@ const RinspaceProjectEdit: React.FC<Props> = ({
 						className='ui-field-control'
 						type='search'
 						value={query}
+						disabled={blocked}
 						placeholder={t('Search existing tags...')}
 						onChange={(event) => {
 							setQuery(event.target.value);
@@ -258,7 +280,7 @@ const RinspaceProjectEdit: React.FC<Props> = ({
 								<button
 									type='button'
 									className='button secondary'
-									disabled={selectedTags.length >= 6}
+									disabled={blocked || selectedTags.length >= 6}
 									onClick={() => {
 										setSelectedTags((current) => [...current, tag]);
 										setQuery('');
@@ -276,6 +298,7 @@ const RinspaceProjectEdit: React.FC<Props> = ({
 							type='button'
 							key={tag.id}
 							className='ui-badge'
+							disabled={blocked}
 							data-variant='tag'
 							onClick={() =>
 								setSelectedTags((current) =>
@@ -293,7 +316,7 @@ const RinspaceProjectEdit: React.FC<Props> = ({
 				<button
 					type='button'
 					className='button secondary'
-					disabled={busy}
+					disabled={blocked}
 					onClick={onClose}
 				>
 					{t('Cancel')}
@@ -301,10 +324,10 @@ const RinspaceProjectEdit: React.FC<Props> = ({
 				<button
 					type='button'
 					className='button primary'
-					disabled={busy || !actorId || !title.trim()}
+					disabled={blocked || !actorId || !title.trim()}
 					onClick={() => void save()}
 				>
-					{busy ? t('Saving...') : publishSource
+					{blocked ? busyLabel || t('Saving...') : publishSource
 						? publicationStatus === 'published' ? t('Publish') : t('Save Draft')
 						: t('Save changes')}
 				</button>

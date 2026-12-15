@@ -822,16 +822,23 @@ class GitService {
 			);
 		}
 
-		const mergeResult = await this.applyWorktreeMutation(projectId, () =>
-			git.merge({
+		const mergeResult = await this.applyWorktreeMutation(projectId, async () => {
+			const result = await git.merge({
 				...options,
 				ours: oursBranch,
 				theirs: branchName,
 				abortOnConflict: true,
 				allowUnrelatedHistories: Boolean(mergeOptions.allowUnrelatedHistories),
 				author: authorForUser(user),
-			}),
-		);
+			});
+			// isomorphic-git's fast-forward advances only the ref. Adopt its
+			// index/files before marking the worktree base, otherwise the next
+			// save commits the old presentation back over the accepted version.
+			// Ordinary checkout retains concurrent edits or reports a conflict.
+			if (result.fastForward)
+				await git.checkout({ ...options, ref: oursBranch, nonBlocking: true, force: false });
+			return result;
+		});
 		const headOid = mergeResult.oid ?? (await this.getHeadOid(projectId));
 		if (headOid) await this.setWorktreeBase(projectId, headOid);
 		await fileSystem.flush();

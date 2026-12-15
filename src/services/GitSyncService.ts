@@ -1352,12 +1352,15 @@ export class GitSyncService {
 		secrets: GitSecretReader,
 		signal?: AbortSignal,
 	): Promise<GitFetchedRemote | null> {
+		signal?.throwIfAborted();
 		const transport = await this.resolveTransport(projectId, secrets);
+		signal?.throwIfAborted();
 		const remoteOid = await transport.provider.historyTransport.getHead(
 			transport.token,
 			transport.config.repositoryId,
 			transport.config.branch,
 		);
+		signal?.throwIfAborted();
 		if (!remoteOid) return null;
 		if (!(await gitService.isInitialized(projectId))) {
 			await gitService.initialize(projectId);

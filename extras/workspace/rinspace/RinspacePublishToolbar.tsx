@@ -13,7 +13,8 @@ import { gitSyncService } from '@/services/GitSyncService';
 import type { WorkspaceCatalogProject } from '@/workspace/contracts';
 import type { RinspaceManagedWorkspaceRuntime } from './RinspaceManagedWorkspace';
 import { catalogProject, type ProjectWire } from './RinspaceProjectCatalog';
-import { loadRinspaceSession } from './RinspaceSession';
+import { loadRinspaceSession, type RinspaceNativeSession } from './RinspaceSession';
+import { publicationRead, publicationIsActive, publicationMatchesIntent, publishManagedProject, PublicationUnconfirmedError, type PublicationProgress } from './RinspacePublication';
 import RinspaceProjectEdit from './RinspaceProjectEdit';
 import type { ProjectManagementResult } from './RinspaceProjectCreation';
 import { changeMarkdownBook, readMarkdownBook } from '../../viewers/milkdown/MarkdownBookFiles';
@@ -23,22 +24,43 @@ import RinspaceLegacyDraftRecovery from './RinspaceLegacyDraftRecovery';
 
 interface Props { projectId?: string; runtime: RinspaceManagedWorkspaceRuntime }
 
-export default function RinspacePublishToolbar({ projectId, runtime }: Props) {
+export default function RinspacePublishToolbar(props: Props) {
+	return <RinspacePublishControls key={props.projectId} {...props} />;
+}
+
+function RinspacePublishControls({ projectId, runtime }: Props) {
 	const { user } = useAuth();
 	const secrets = useSecrets();
 	const [projection, setProjection] = useState<{ project: WorkspaceCatalogProject; projectId: string; epoch: number; context: ReturnType<RinspaceManagedWorkspaceRuntime['getCurrentContext']> } | null>(null);
 	const [open, setOpen] = useState(false);
 	const [notice, setNotice] = useState('');
 	const [pending, setPending] = useState<ProjectManagementResult | null>(null);
+	const [phase, setPhase] = useState('');
+	const [unconfirmed, setUnconfirmed] = useState<ProjectManagementIntent | null>(null);
+	const [checking, setChecking] = useState(false);
+	const [pollUnavailable, setPollUnavailable] = useState(false);
+	const [pollVersion, setPollVersion] = useState(0);
+	const acceptedForm = useRef<WorkspaceCatalogProject | null>(null);
+	const preparedSession = useRef<RinspaceNativeSession | null>(null);
+	const contextAbort = useRef(new AbortController());
 	const [epoch, setEpoch] = useState(0);
-	const project = projection?.projectId === projectId && projection?.epoch === epoch &&
+	const project = projection && projection.projectId === projectId &&
 		projection.context === runtime.getCurrentContext() ? projection.project : null;
 	const [busy, setBusy] = useState(false);
+	const [synchronizing, setSynchronizing] = useState(false);
+	const accepting = useRef(false);
 	const releaseActivity = useRef<(() => void) | undefined>(undefined);
 	const release = () => { releaseActivity.current?.(); releaseActivity.current = undefined; };
-	useEffect(() => () => releaseActivity.current?.(), [projectId]);
+	// The keyed controls own one project's state and cancel its work on exit.
+	useEffect(() => {
+		// Strict Mode replays effect setup/cleanup without discarding refs.
+		contextAbort.current = new AbortController();
+		return () => { contextAbort.current.abort(); releaseActivity.current?.(); releaseActivity.current = undefined; };
+	}, []);
 	useEffect(() => runtime.onContextInvalidated(() => {
-		setOpen(false); setProjection(null); setPending(null); setEpoch(value => value + 1);
+		contextAbort.current.abort(); contextAbort.current = new AbortController();
+		release();
+		setOpen(false); setProjection(null); setPending(null); setUnconfirmed(null); setChecking(false); setBusy(false); setNotice(''); setPhase(''); preparedSession.current = null; acceptedForm.current = null; accepting.current = false; setSynchronizing(false); setEpoch(value => value + 1);
 	}), [runtime]);
 	useEffect(() => {
 		const context = runtime.getCurrentContext();
@@ -56,8 +78,18 @@ export default function RinspacePublishToolbar({ projectId, runtime }: Props) {
 			if (!response.ok) return;
 			const value = await response.json() as { project: ProjectWire; ref: string };
 			const item = catalogProject(value.project);
-			if (item?.management && item.id === context.binding.repositoryId && value.ref === ref && !controller.signal.aborted)
+			if (item?.management && item.id === context.binding.repositoryId && value.ref === ref && !controller.signal.aborted) {
+				// An accepted save can precede Main's metadata projection. Keep the
+				// submitted settings so reopening cannot silently submit older values.
+				const saved = acceptedForm.current;
+				if (saved?.management && !publicationMatchesIntent(item, {
+					title: saved.name, excerpt: saved.management.excerpt, coverRef: saved.management.coverUrl,
+					sourceVisibility: saved.management.sourceVisibility, publicationStatus: saved.management.publicationStatus,
+					tagIds: saved.management.tags.map(tag => tag.id),
+				})) return;
+				acceptedForm.current = null;
 				setProjection({ project: item, projectId, epoch, context });
+			}
 		})().catch(() => { /* Missing management never elevates repository ACL. */ });
 		return () => controller.abort();
 	}, [projectId, runtime, epoch]);
@@ -65,43 +97,96 @@ export default function RinspacePublishToolbar({ projectId, runtime }: Props) {
 	const assertCurrent = () => {
 		const context = runtime.getCurrentContext();
 		if (!projectId || !project || !context || context.binding.workspaceId !== projectId ||
-			context.binding.repositoryId !== project.id || fileStoreService.getCurrentProjectId() !== projectId)
+			context !== projection?.context || context.binding.repositoryId !== project.id || fileStoreService.getCurrentProjectId() !== projectId)
 			throw new Error(t('Rinspace account changed. Reopen project management for the current account.'));
 		return context;
 	};
-	const prepareSource = async (input: ProjectManagementIntent) => {
-		assertCurrent();
+	const prepareSource = async (input: ProjectManagementIntent, requestSignal?: AbortSignal) => {
+		const context = assertCurrent();
+		if (accepting.current) throw new Error(t('Updating local copy...'));
+		const signal = requestSignal ? AbortSignal.any([requestSignal, contextAbort.current.signal]) : contextAbort.current.signal;
 		setNotice('');
+		setPhase(t('Saving manuscript...'));
+		const session = await loadRinspaceSession(globalThis.fetch, signal);
+		signal.throwIfAborted(); assertCurrent();
+		if (session.user.id !== context.identity.actorId) throw new Error(t('Rinspace account changed. Reopen project management for the current account.'));
+		preparedSession.current = session;
 		releaseActivity.current = rinspaceAuthoringActivity.acquire(projectId!);
 		await saveProjectEditorDrafts(projectId!);
+		signal.throwIfAborted(); assertCurrent();
 		if (project?.contentType === 'book' && project.management?.sourceFormat === 'markdown') {
 			const snapshot = await readMarkdownBook();
 			if (snapshot.catalog.title !== input.title)
 				await changeMarkdownBook(projectId!, value => ({ ...value, title: input.title }));
 		}
 		assertCurrent();
+		signal.throwIfAborted();
 		if ((await gitService.getChanges(projectId!)).length)
 			await gitService.commit(projectId!, 'Update manuscript', user);
 		if (editorDraftService.listDirty(projectId!).length)
 			throw new Error(t('The document changed while saving. Save the latest changes before publishing.'));
+		setPhase(t('Uploading manuscript...'));
+		signal.throwIfAborted(); assertCurrent();
 		const result = await gitSyncService.push(projectId!, secrets);
 		assertCurrent();
+		setPhase(t('Submitting publication...'));
 		return { sourceCommit: result.canonicalOid };
 	};
-	const accept = async (result: ProjectManagementResult) => {
+	const savePublication = async (input: ProjectManagementIntent, signal: AbortSignal, inspectOnly = false) => {
+		const context = assertCurrent();
+		signal = AbortSignal.any([signal, contextAbort.current.signal]);
+		if (!project || !preparedSession.current) throw new Error(t('Project update unavailable'));
+		try { return await publishManagedProject({ project, input, signal, session: preparedSession.current, assertCurrent, inspectOnly,
+			onReconcile: () => { if (context === runtime.getCurrentContext()) setPhase(t('Checking publication...')); },
+			onReconciled: value => setProjection({ project: value, projectId: projectId!, epoch, context }),
+			confirmSource: async (commit, recoverySignal) => {
+				assertCurrent(); recoverySignal.throwIfAborted();
+				const fetched = await gitSyncService.fetchForMerge(projectId!, secrets, recoverySignal);
+				if (!fetched) return false;
+				try {
+					assertCurrent();
+					if (fetched.remoteOid !== commit || !input.sourceCommit) return false;
+					const comparison = await gitService.compare(projectId!, input.sourceCommit, commit);
+					return comparison.files.every(file => file.path === 'rinspace.yaml');
+				} finally { await gitSyncService.discardFetched(projectId!, fetched.temporaryBranch); }
+			},
+		}); } catch (cause) {
+			if (cause instanceof PublicationUnconfirmedError && runtime.getCurrentContext() === context) {
+				setUnconfirmed(input); setNotice(t(cause.message)); setBusy(false); release();
+			}
+			throw cause;
+		}
+	};
+	const accept = async (result: ProjectManagementResult, savedProject?: WorkspaceCatalogProject) => {
+		const context = assertCurrent();
+		if (result.repositoryId !== project!.id) throw new Error(t('Project update unavailable'));
+		if (savedProject && savedProject.id === project!.id && savedProject.management?.contentId === project!.management?.contentId) {
+			acceptedForm.current = savedProject;
+			setProjection({ project: savedProject, projectId: projectId!, epoch, context });
+		}
+		accepting.current = true; setSynchronizing(true);
+		const operationRelease = releaseActivity.current;
+		const signal = contextAbort.current.signal;
 		// A synchronous draft/metadata save has nothing to poll. Retaining that
 		// receipt here hides the form forever, including after reopening the modal.
 		setPending(result.publicationPending ? result : null);
+		setPollUnavailable(false);
+		setPhase('');
+		setNotice(result.publicationPending ? t('Publication is being processed.') :
+			result.pendingCommit ? result.publicationStatus === 'draft' ? t('Draft saved') : t('Published') : t('Project information saved.'));
 		try {
 			assertCurrent();
 			if (editorDraftService.listDirty(projectId!).length || (await gitService.getChanges(projectId!)).length)
 				throw new Error(t('Your local changes have been retained. Pull the remote version from Git history.'));
-			const fetched = await gitSyncService.fetchForMerge(projectId!, secrets);
+			if (result.pendingCommit && result.pendingCommit === await gitService.getHeadOid(projectId!)) return;
+			const fetched = await gitSyncService.fetchForMerge(projectId!, secrets, signal);
 			if (!fetched) throw new Error(t('The remote version is unavailable'));
 			try {
+				signal.throwIfAborted(); assertCurrent();
 				if (result.pendingCommit && fetched.remoteOid !== result.pendingCommit)
 					throw new Error(t('The remote version changed. Pull it from Git history.'));
 				const merged = await gitService.mergeBranch(projectId!, fetched.temporaryBranch, user);
+				signal.throwIfAborted(); assertCurrent();
 				if (merged.status !== 'merged')
 					throw new Error(t('Your local changes have been retained. Pull the remote version from Git history.'));
 				if (editorDraftService.listDirty(projectId!).length)
@@ -110,59 +195,74 @@ export default function RinspacePublishToolbar({ projectId, runtime }: Props) {
 				// erase a file written by Lin while the network request was pending.
 				await gitSyncService.markFetchedSynced(projectId!, fetched);
 			} finally { await gitSyncService.discardFetched(projectId!, fetched.temporaryBranch); }
-			setNotice(result.publicationPending ? t('Publication is being processed.') : t('Project information saved.'));
-		} catch (cause) { setNotice(cause instanceof Error ? cause.message : t('Project update unavailable')); }
-		release();
-		setBusy(false);
-		setOpen(true);
-		setEpoch(value => value + 1);
+		} catch (cause) { if (context === runtime.getCurrentContext()) setNotice(`${t('Publication was accepted. Local synchronization needs attention.')} ${cause instanceof Error ? cause.message : t('Project update unavailable')}`); }
+		finally {
+			operationRelease?.();
+			if (releaseActivity.current === operationRelease) releaseActivity.current = undefined;
+			if (context === runtime.getCurrentContext()) { accepting.current = false; setSynchronizing(false); setBusy(false); setEpoch(value => value + 1); }
+		}
+	};
+	const checkResult = async () => {
+		if (!unconfirmed || checking) return;
+		const context = runtime.getCurrentContext();
+		setChecking(true); setNotice(t('Checking publication...'));
+		try {
+			const result = await savePublication(unconfirmed, new AbortController().signal, true);
+			setUnconfirmed(null); await accept(result);
+		} catch (cause) { if (context === runtime.getCurrentContext()) setNotice(t(cause instanceof Error ? cause.message : 'Project update unavailable')); }
+		finally { if (context === runtime.getCurrentContext()) setChecking(false); }
 	};
 	useEffect(() => {
 		if (!pending?.publicationPending || !pending.pendingCommit || !project?.management) return;
 		const controller = new AbortController();
 		let timer: ReturnType<typeof setTimeout>;
+		let failures = 0;
+		let polls = 0;
 		const poll = async () => {
 			try {
 				const context = runtime.getCurrentContext();
 				const session = await loadRinspaceSession(globalThis.fetch, controller.signal);
 				if (controller.signal.aborted || context !== runtime.getCurrentContext() ||
 					session.user.id !== context?.identity.actorId) return;
-				const response = await fetch(`/api/content/${encodeURIComponent(project.management!.slug)}/publication-progress`, { credentials: 'include', cache: 'no-store', signal: controller.signal });
+				const response = await publicationRead(`/api/content/${encodeURIComponent(project.management!.slug)}/publication-progress`, controller.signal);
+				if (!response.ok) throw new Error('Publication status unavailable');
+				failures = 0; setPollUnavailable(false);
 				// The progress API returns 204 after a publication has settled. The
 				// author may reach this poll after the last progress event disappeared.
 				// Only the exact active HTML/PDF pair can confirm that case.
 				let verifyActivation = response.ok && response.status === 204;
 				if (response.ok && response.status !== 204) {
-					const value = await response.json() as { state: string; author?: {sourceCommit?: string}; failure?: {message: string} };
+					const value = await response.json() as PublicationProgress;
 					if (value.author?.sourceCommit === pending.pendingCommit) {
-						verifyActivation = value.state === 'published';
+						verifyActivation = value.state === 'published' || value.state === 'activating';
+						if (value.state === 'queued') setNotice(t('Waiting for typesetting...'));
+						else if (value.state === 'validating' || value.state === 'awaiting_event') setNotice(t('Checking publication...'));
+						else if (value.state === 'running') setNotice(t('Generating document and PDF...'));
+						else if (value.state === 'activating') setNotice(t('Activating publication...'));
+						else if (value.state === 'reconciliation_required') { setNotice(t('Publication needs attention. Your manuscript is saved.')); setPollUnavailable(true); return; }
 						if (value.state === 'failed' || value.state === 'superseded') { setNotice(value.failure?.message || t('Publication failed')); setPending(null); return; }
 					}
 				}
 				if (verifyActivation) {
-					const options = { credentials: 'include' as const, cache: 'no-store' as const, signal: controller.signal };
-					const kind = project.contentType === 'book' ? 'book' : 'article';
-					const [content, pdf] = await Promise.all([
-						fetch(`/api/content/${encodeURIComponent(project.management!.slug)}`, options),
-						pending.publicationStatus === 'draft' ? Promise.resolve(null) : fetch(`/api/publications/${kind}/${project.management!.contentId}/pdf`, options),
-					]);
-					if (content.ok && (!pdf || pdf.ok)) {
-						const detail = await content.json() as { publicationCommit?: string; publicationPending?: boolean };
-						const edition = pdf ? await pdf.json() as {sourceRevision?: string; sha256: string} : null;
-						if (!controller.signal.aborted && detail.publicationCommit === pending.pendingCommit && !detail.publicationPending &&
-							(!edition || edition.sourceRevision === `git:${pending.pendingCommit}` && /^[0-9a-f]{64}$/.test(edition.sha256))) {
+					if (await publicationIsActive(project, pending.pendingCommit!, pending.publicationStatus || 'published', controller.signal)) {
+						if (!controller.signal.aborted) {
 							setNotice(pending.publicationStatus === 'draft' ? t('Draft saved') : t('Published'));
 							setEpoch(value => value + 1);
 							setPending(null); return;
 						}
 					}
 				}
-			} catch { /* A temporary connection failure preserves the pending result. */ }
-			if (!controller.signal.aborted) timer = setTimeout(() => void poll(), 3000);
+			} catch {
+				if (controller.signal.aborted) return;
+				setPollUnavailable(true);
+				setNotice(t('Publication status is temporarily unavailable. Your manuscript is saved.'));
+				if (++failures >= 3) return;
+			}
+			if (!controller.signal.aborted) timer = setTimeout(() => void poll(), ++polls < 5 ? 1000 : 3000);
 		};
 		void poll();
 		return () => { controller.abort(); clearTimeout(timer); };
-	}, [pending, project, runtime]);
+	}, [pending, project, runtime, pollVersion]);
 	if (!project?.management) return null;
 	return <>
 		{projectId && runtime.getCurrentContext()?.identity.actorId && <RinspaceLegacyDraftRecovery key={`${projectId}:${runtime.getCurrentContext()!.identity.actorId}`}
@@ -170,10 +270,13 @@ export default function RinspacePublishToolbar({ projectId, runtime }: Props) {
 		<button type='button' className='ui-icon-button' data-variant='subtle' data-size='sm'
 			title={notice || t('Publish')} aria-label={t('Publish')}
 			onClick={() => setOpen(true)}><UploadIcon /></button>
-		<Modal isOpen={open} onClose={() => { if (!busy) setOpen(false); }} title={t('Publish')} size='large' closeOnClickOutside={false}>
+		<Modal isOpen={open} onClose={() => { if (!busy || pending || synchronizing || phase === t('Checking publication...')) setOpen(false); }} title={t('Publish')} size='large' closeOnClickOutside={false}>
 			{notice && <p className='ui-message' role='status'>{notice}</p>}
-			{!pending && <RinspaceProjectEdit project={project} onClose={() => setOpen(false)}
-				onSaved={accept} beforeSave={prepareSource} publishSource onBusyChange={value => { setBusy(value); if (!value) release(); }} />}
+			{(pending || phase === t('Checking publication...')) && <p className='ui-meta'>{t('You can close this panel; publication will continue.')}</p>}
+			{pending && pollUnavailable && <button type='button' className='button secondary' onClick={() => setPollVersion(value => value + 1)}>{t('Check publication status')}</button>}
+			{unconfirmed && <div className='ui-stack'><p>{unconfirmed.title}</p><button type='button' className='button secondary' disabled={checking} onClick={() => void checkResult()}>{t('Check publication status')}</button></div>}
+			{!pending && !unconfirmed && <RinspaceProjectEdit project={project} onClose={() => setOpen(false)}
+				onSaved={accept} beforeSave={prepareSource} saveProject={savePublication} disabled={synchronizing} busyLabel={synchronizing ? t('Updating local copy...') : phase} publishSource onBusyChange={value => { if (!value && accepting.current) return; setBusy(value); if (!value) { release(); setPhase(''); } }} />}
 		</Modal>
 	</>;
 }

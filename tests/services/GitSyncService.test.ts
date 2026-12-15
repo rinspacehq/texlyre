@@ -518,6 +518,21 @@ describe('GitSyncService API transport', () => {
 		expect(transport.getHead).toHaveBeenCalled();
 	});
 
+	it('stops a cancelled fetch before reading the remote', async () => {
+		const controller = new AbortController(); controller.abort(new Error('Context changed'));
+		await expect(gitSyncService.fetchForMerge('project-1', secrets, controller.signal)).rejects.toThrow('Context changed');
+		expect(transport.getHead).not.toHaveBeenCalled();
+	});
+
+	it('does not inspect another worktree after cancellation during remote HEAD inspection', async () => {
+		const controller = new AbortController();
+		transport.getHead.mockImplementationOnce(async () => { controller.abort(new Error('Context changed')); return 'remote-head'; });
+		await expect(gitSyncService.fetchForMerge('project-1', secrets, controller.signal)).rejects.toThrow('Context changed');
+		expect(mockGitService.isInitialized).not.toHaveBeenCalled();
+		expect(mockGitService.getChanges).not.toHaveBeenCalled();
+		expect(mockGit.fetch).not.toHaveBeenCalled();
+	});
+
 	it('allows an uncommitted initialized project to adopt remote history', async () => {
 		mockGitService.getHeadOid.mockResolvedValue(null);
 		mockGitService.getChanges.mockResolvedValue([

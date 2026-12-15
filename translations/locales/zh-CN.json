@@ -1,4 +1,17 @@
 {
+  "You can close this panel; publication will continue.": "可以关闭此面板，发布会在后台继续。",
+  "Publication result is not confirmed. Your manuscript is saved. Check its status before submitting again.": "暂未确认发布结果，文稿已保存。请先检查状态，不必重复提交。",
+  "Saving manuscript...": "正在保存文稿…",
+  "Uploading manuscript...": "正在上传文稿…",
+  "Submitting publication...": "正在提交发布…",
+  "Waiting for typesetting...": "正在等待排版…",
+  "Checking publication...": "正在检查发布内容…",
+  "Generating document and PDF...": "正在生成正文与 PDF…",
+  "Activating publication...": "正在更新已发布版本…",
+  "Check publication status": "检查发布状态",
+  "Publication needs attention. Your manuscript is saved.": "发布需要处理，文稿已保存。",
+  "Publication status is temporarily unavailable. Your manuscript is saved.": "暂时无法读取发布进度，文稿已保存，可重新检查状态。",
+  "Publication was accepted. Local synchronization needs attention.": "发布请求已接受，本地同步需要处理。",
   "- Real-time sync active": "- 实时同步已激活",
   "- we only use local browser storage to save your projects on your device.": "- 我们仅使用本地浏览器存储来保存您设备上的项目。",
   ", \\subsection": "，\\subsection",
@@ -3083,5 +3096,6 @@
   "Invalid Quiver diagram source": "交换图源码无效",
   "Unable to render the Quiver diagram": "交换图渲染失败",
   "Unable to export the Quiver diagram": "交换图导出失败，请重试",
-  "Quiver diagram": "Quiver 交换图"
+  "Quiver diagram": "Quiver 交换图",
+  "Updating local copy...": "正在同步本地副本…"
 }
