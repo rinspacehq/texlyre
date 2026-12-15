@@ -9,7 +9,9 @@ non-forced checkout preserves concurrent edits and reports real conflicts.
 
 An unchanged publication is confirmed against its exact active HTML/PDF revision
 without another metadata write. Lost replies use bounded, same-authority reads
-and account for delayed project projection. Unconfirmed results retain the
+and account for delayed project projection. Safe-read deadlines and project cancellation cover response headers and the
+complete JSON body. An absent PDF cannot confirm a published revision.
+Unconfirmed results retain the
 submitted intent and offer a read-only status check instead of blind resubmission.
 Only an explicitly rejected metadata 401 may retry once after normal same-parent
 session restoration with fresh CSRF. Uncertain writes and Git writes are not
