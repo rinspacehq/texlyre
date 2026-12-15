@@ -1,4 +1,17 @@
 {
+  "You can close this panel; publication will continue.": "You can close this panel; publication will continue.",
+  "Publication result is not confirmed. Your manuscript is saved. Check its status before submitting again.": "Publication result is not confirmed. Your manuscript is saved. Check its status before submitting again.",
+  "Saving manuscript...": "Saving manuscript...",
+  "Uploading manuscript...": "Uploading manuscript...",
+  "Submitting publication...": "Submitting publication...",
+  "Waiting for typesetting...": "Waiting for typesetting...",
+  "Checking publication...": "Checking publication...",
+  "Generating document and PDF...": "Generating document and PDF...",
+  "Activating publication...": "Activating publication...",
+  "Check publication status": "Check publication status",
+  "Publication needs attention. Your manuscript is saved.": "Publication needs attention. Your manuscript is saved.",
+  "Publication status is temporarily unavailable. Your manuscript is saved.": "Publication status is temporarily unavailable. Your manuscript is saved.",
+  "Publication was accepted. Local synchronization needs attention.": "Publication was accepted. Local synchronization needs attention.",
   "- Real-time sync active": "- Real-time sync active",
   "- we only use local browser storage to save your projects on your device.": "- we only use local browser storage to save your projects on your device.",
   ", \\subsection": ", \\subsection",
@@ -2965,5 +2978,6 @@
   "Invalid Quiver diagram source": "Invalid Quiver diagram source",
   "Unable to render the Quiver diagram": "Unable to render the Quiver diagram",
   "Unable to export the Quiver diagram": "Unable to export the Quiver diagram",
-  "Quiver diagram": "Quiver diagram"
+  "Quiver diagram": "Quiver diagram",
+  "Updating local copy...": "Updating local copy..."
 }
