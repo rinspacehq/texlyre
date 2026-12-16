@@ -1,5 +1,8 @@
 # v0.13.2-rinspace.41 release scope
 
+The managed toolbar shows a labeled primary Publish button. The action stays
+available while a publication runs so authors can reopen its progress.
+
 Managed articles and books can start as untitled drafts. The editor displays
 the content number as a placeholder and requires a title before publication.
 Compact author manifests use the bound repository identity. The editor checks
