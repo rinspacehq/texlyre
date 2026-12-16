@@ -2,7 +2,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { t } from '@/i18n';
 import Modal from '@/components/common/Modal';
-import { UploadIcon } from '@/components/common/Icons';
 import { useAuth } from '@/hooks/useAuth';
 import { useSecrets } from '@/hooks/useSecrets';
 import { editorDraftService } from '@/services/EditorDraftService';
@@ -273,9 +272,17 @@ function RinspacePublishControls({ projectId, runtime }: Props) {
 	return <>
 		{projectId && runtime.getCurrentContext()?.identity.actorId && <RinspaceLegacyDraftRecovery key={`${projectId}:${runtime.getCurrentContext()!.identity.actorId}`}
 			actorId={runtime.getCurrentContext()!.identity.actorId} projectId={projectId} project={project} />}
-		<button type='button' className='ui-icon-button' data-variant='subtle' data-size='sm'
-			title={notice || t('Publish')} aria-label={t('Publish')}
-			onClick={() => setOpen(true)}><UploadIcon /></button>
+		<button type='button' className='button primary' aria-haspopup='dialog' aria-expanded={open}
+			style={{ minHeight: 28, padding: '0 0.65rem', gap: '0.35rem', fontWeight: 600, whiteSpace: 'nowrap' }}
+			title={notice || t('Publish')} onClick={() => setOpen(true)}>
+			<svg width='15' height='15' viewBox='0 0 24 24' fill='none' stroke='currentColor'
+				strokeWidth='2' strokeLinecap='round' strokeLinejoin='round' aria-hidden='true'>
+				{busy || pending || synchronizing
+					? <path d='M4 12h.5M12 12h.5M20 12h.5' strokeWidth='4' />
+					: <path d='M21 3 9 15m12-12-7 18-5-6-6-5 18-7Z' />}
+			</svg>
+			{t('Publish')}
+		</button>
 		<Modal isOpen={open} onClose={() => { if (!busy || pending || synchronizing || phase === t('Checking publication...')) setOpen(false); }} title={t('Publish')} size='large' closeOnClickOutside={false}>
 			{notice && <p className='ui-message' role='status'>{notice}</p>}
 			{(pending || phase === t('Checking publication...')) && <p className='ui-meta'>{t('You can close this panel; publication will continue.')}</p>}

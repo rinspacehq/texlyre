@@ -53,7 +53,13 @@ beforeEach(() => {
 test('a successful draft save leaves the form usable, including after closing and reopening', async () => {
   mockResult = { repositoryId: '41', publicationPending: false, pendingCommit: '', publicationStatus: 'draft' };
   render(<RinspacePublishToolbar projectId='workspace' runtime={runtime} />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Publish', exact: true }));
+  const trigger = await screen.findByRole('button', { name: 'Publish', exact: true });
+  expect(trigger).toHaveTextContent('Publish');
+  expect(trigger).toHaveClass('primary');
+  expect(trigger).toHaveAttribute('aria-haspopup', 'dialog');
+  expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  fireEvent.click(trigger);
+  expect(trigger).toHaveAttribute('aria-expanded', 'true');
   fireEvent.click(await screen.findByRole('button', { name: 'Publish manuscript' }));
   await screen.findByText('Project information saved.');
   expect(screen.getByRole('button', { name: 'Publish manuscript' })).toBeInTheDocument();
