@@ -6,7 +6,7 @@ import { RinspaceRequestError, updateProject, type ProjectManagementIntent, type
 
 export interface PublicationProgress {
 	state: string;
-	author?: { sourceCommit?: string };
+	author?: { sourceCommit?: string; diagnostics?: { code: string; source?: string }[] };
 	run?: { stage?: string; elapsedSeconds?: number };
 	failure?: { message?: string };
 }

@@ -158,7 +158,7 @@
     {
       "id": "optional-host-theme-preference",
       "files": ["src/workspace/contracts.ts", "src/workspace/ExtensionRegistry.ts", "src/contexts/ThemeContext.tsx", "src/components/settings/ThemeToggleButton.tsx", "src/components/settings/SettingsModal.tsx", "src/styles/components/auth.css", "src/components/workspace/WorkspaceAccountIndicator.tsx"],
-      "purpose": "Let an optional workspace extension share standard light/dark/system preferences without host-specific storage in core. Keep custom editor variants, standalone settings and layout selection independent. Keep account avatar and nickname in one flex row; theme-only storage events must not reload identity.",
+      "purpose": "Allow a host to request a temporary responsive theme without replacing the saved desktop selection. Let an optional workspace extension share standard light/dark/system preferences without host-specific storage in core. Keep custom editor variants, standalone settings and layout selection independent. Keep account avatar and nickname in one flex row; theme-only storage events must not reload identity.",
       "tests": ["tests/components/HostTheme.test.tsx", "tests/unit/workspace/RinspaceTheme.test.ts", "tests/unit/workspace/RinspaceThemeStandalone.test.ts", "tests/components/WorkspaceAccountIndicator.test.tsx", "real Chromium geometry and cross-document preference checks"],
       "upstreamIssue": null,
       "removalCondition": "Upstream provides an equivalent optional host-theme contract and a correctly scoped account identity layout.",

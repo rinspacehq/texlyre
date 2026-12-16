@@ -305,3 +305,51 @@ test.each(['dirty', 'committed'])('protects %s Git metadata before auto-committi
   expect(gitService.commit).not.toHaveBeenCalled();
   expect(gitSyncService.push).not.toHaveBeenCalled();
 });
+
+test.each([
+  ['publication.pdf_preparing', 'Preparing and verifying the PDF...'],
+  ['publication.pdf_retrying', 'PDF compiler temporarily unavailable. Retrying automatically. No need to publish again.'],
+  ['publication.pdf_failed', 'PDF generation failed. Your manuscript is saved. Check the source and publish again.'],
+])('shows %s only for the current publication and avoids requesting an unavailable PDF', async (code, message) => {
+  const reads: string[] = [];
+  global.fetch = jest.fn(async (url) => {
+    const path = String(url);
+    reads.push(path);
+    return { ok: true, status: 200, json: async () => path.includes('/projects/') ? { project: {}, ref: 'main' } : {
+      state: 'activating', author: { sourceCommit: pending, diagnostics: [{ source: 'publication', code }] },
+    } };
+  }) as never;
+  render(<RinspacePublishToolbar projectId='workspace' runtime={runtime} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Publish', exact: true }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Publish manuscript' }));
+  await screen.findByText(message);
+  expect(screen.queryByText('Published', { exact: true })).not.toBeInTheDocument();
+  expect(reads.some(path => path.endsWith('/pdf'))).toBe(false);
+  if (code === 'publication.pdf_failed') {
+    expect(await screen.findByRole('button', { name: 'Publish manuscript' })).toBeInTheDocument();
+  }
+});
+
+test('a compiler retry remains visible after reopening and completes only after verifying both outputs', async () => {
+  let ready = false;
+  global.fetch = jest.fn(async (url) => ({ ok: true, status: 200, json: async () => {
+    const path = String(url);
+    if (path.includes('/projects/')) return { project: {}, ref: 'main' };
+    if (path.includes('/publication-progress')) return {
+      state: ready ? 'published' : 'activating',
+      author: { sourceCommit: pending, diagnostics: ready ? [] : [{ source: 'publication', code: 'publication.pdf_retrying' }] },
+    };
+    if (path.endsWith('/pdf')) return { sourceRevision: `git:${pending}`, sha256: 'c'.repeat(64) };
+    return { publicationCommit: pending, publicationPending: false };
+  } })) as never;
+  render(<RinspacePublishToolbar projectId='workspace' runtime={runtime} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Publish', exact: true }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Publish manuscript' }));
+  await screen.findByText(/Retrying automatically/);
+  fireEvent.click(screen.getByRole('button', { name: 'Close modal' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Publish', exact: true }));
+  expect(await screen.findByText(/Retrying automatically/)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Publish manuscript' })).not.toBeInTheDocument();
+  ready = true;
+  await screen.findByText('Published', {}, { timeout: 5000 });
+});

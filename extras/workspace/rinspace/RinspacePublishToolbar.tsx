@@ -243,7 +243,20 @@ function RinspacePublishControls({ projectId, runtime }: Props) {
 						if (value.state === 'queued') setNotice(t('Waiting for typesetting...'));
 						else if (value.state === 'validating' || value.state === 'awaiting_event') setNotice(t('Checking publication...'));
 						else if (value.state === 'running') setNotice(t('Generating document and PDF...'));
-						else if (value.state === 'activating') setNotice(t('Activating publication...'));
+						else if (value.state === 'activating') {
+							const diagnostics = value.author?.diagnostics;
+							const pdf = Array.isArray(diagnostics) ? diagnostics.find(item =>
+								item?.source === 'publication' && item.code?.startsWith('publication.pdf_'))?.code : undefined;
+							if (pdf === 'publication.pdf_failed') {
+								setNotice(t('PDF generation failed. Your manuscript is saved. Check the source and publish again.'));
+								setPending(null);
+								return;
+							}
+							if (pdf === 'publication.pdf_retrying') setNotice(t('PDF compiler temporarily unavailable. Retrying automatically. No need to publish again.'));
+							else if (pdf === 'publication.pdf_preparing') setNotice(t('Preparing and verifying the PDF...'));
+							else setNotice(t('Activating publication...'));
+							if (pdf === 'publication.pdf_preparing' || pdf === 'publication.pdf_retrying') verifyActivation = false;
+						}
 						else if (value.state === 'reconciliation_required') { setNotice(t('Publication needs attention. Your manuscript is saved.')); setPollUnavailable(true); return; }
 						if (value.state === 'failed' || value.state === 'superseded') { setNotice(value.failure?.message || t('Publication failed')); setPending(null); return; }
 					}
