@@ -2,6 +2,7 @@
 import type React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Editor } from '@milkdown/kit/core';
+import { limitSectionDepth } from './authorHeadings';
 import { createHeadingInputRule } from '@rinspacehq/markdown-writer';
 import '@milkdown/crepe/theme/common/style.css';
 import 'katex/dist/katex.min.css';
@@ -185,8 +186,8 @@ const MilkdownDocumentViewer: React.FC<ViewerProps> = ({
 	const milkdownPlugins = useMemo(
 		() =>
 			[...(enabledPluginIds.has('image-resolver') ? [imageResolver.plugin] : []),
-				...(titledDocument ? [createHeadingInputRule('first-block')] : [])],
-		[imageResolver, enabledPluginIds, titledDocument],
+				...(titledDocument ? [createHeadingInputRule(managedNonBook ? 'external' : 'first-block'), limitSectionDepth] : [])],
+		[imageResolver, enabledPluginIds, titledDocument, managedNonBook],
 	);
 
 	const handlePaste = useMemo(
@@ -515,6 +516,7 @@ const MilkdownDocumentViewer: React.FC<ViewerProps> = ({
 							onReady={handleMilkdownReady}
 							editable={true}
 							onChange={handleChange}
+							restrictHeadings={Boolean(titledDocument)}
 							plugins={milkdownPlugins}
 							syncExternalChanges={true}
 							showToolbar={showToolbar}

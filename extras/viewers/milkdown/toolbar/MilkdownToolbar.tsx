@@ -14,6 +14,7 @@ import { createNamedLogger } from '@/logging';
 const moduleLog = createNamedLogger('MilkdownToolbar');
 
 interface MilkdownToolbarProps {
+	restrictHeadings?: boolean;
 	getCurrentFilePath: () => string;
 	editor?: Editor;
 	onDisplayMath?: () => void;
@@ -22,18 +23,19 @@ interface MilkdownToolbarProps {
 const MilkdownToolbar: React.FC<MilkdownToolbarProps> = ({
 	getCurrentFilePath,
 	editor: hostEditor,
+	restrictHeadings,
 	onDisplayMath,
 }) => {
 	const [loading, getInstance] = useInstance();
 
 	const entries = useMemo<ToolbarEntry[]>(
 		() =>
-			milkdownToolbarItems.map((item) =>
+			milkdownToolbarItems.filter(item => !restrictHeadings || !isToolbarButton(item) || item.key !== 'h1').map((item) =>
 				isToolbarButton(item)
 					? { key: item.key, label: t(item.title), icon: item.label }
 					: { type: item.type },
 			),
-		[],
+		[restrictHeadings],
 	);
 
 	const run = (key: string) => {

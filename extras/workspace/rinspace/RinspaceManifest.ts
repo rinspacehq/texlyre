@@ -100,7 +100,10 @@ function validatePresentation(root: RecordValue, project: ProjectKind): void {
 			throw new Error('tags.primary must contain at most six unique tags');
 		}
 		const pattern = /^[a-z0-9\p{Script=Han}]+(?:-[a-z0-9\p{Script=Han}]+)*$/u;
-		if (primary.some((tag) => !pattern.test(tag))) {
+		const allowNames = project === 'article' || project === 'book';
+		const name = /^[\p{L}\p{N}][\p{L}\p{M}\p{N} .+#&_-]*$/u;
+		if (primary.some(tag => tag !== tag.trim() || Array.from(tag).length > 80 ||
+			!(pattern.test(tag) || (allowNames && name.test(tag))))) {
 			throw new Error('tags.primary contains a non-canonical tag');
 		}
 	}
@@ -124,6 +127,24 @@ export function invalidManagedBuild(message: string): ManagedBuildState {
 	return { authority: 'rinspace.yaml', status: 'invalid', message };
 }
 
+// Normalize only presentation and build data. The host supplies the bound
+// repository coordinate. A legacy identity must always be checked as written.
+function authorFields(root: RecordValue): RecordValue {
+	knownFields(root, ['title', 'excerpt', 'cover', 'tags', 'status', 'entry', 'build'], 'rinspace.yaml');
+	const title = optionalText(root.title, 'title', 180);
+	if (root.status === 'published' && !title) throw new Error('title is required for publication');
+	const build = root.build === undefined ? {} : record(root.build, 'build');
+	knownFields(build, BUILD_FIELDS, 'build');
+	const entry = root.entry === undefined
+		? (build.format === 'typst' ? 'main.typ' : build.format === 'latex' ? 'main.tex' : 'main.md')
+		: canonicalPath(root.entry, 'entry');
+	const format = entry === 'main.md' ? 'markdown' :
+		/\.typ$/i.test(entry) ? 'typst' : /\.(tex|ltx)$/i.test(entry) ? 'latex' : '';
+	if (!format || (build.format !== undefined && format !== build.format))
+		throw new Error('entry does not match the managed source format');
+	return { ...root, entry, build: { format }, tags: { primary: stringArray(root.tags, 'tags') } };
+}
+
 export function parseRinspaceManifest(
 	content: string,
 	owner: string,
@@ -135,9 +156,12 @@ export function parseRinspaceManifest(
 		if (!project || !/^[1-9][0-9]*$/.test(repository)) {
 			throw new Error('repository coordinate is not a managed Rinspace project');
 		}
-		const root = record(load(content), 'rinspace.yaml');
+		const raw = record(load(content), 'rinspace.yaml');
+		const compact = (owner === 'a' || owner === 'b') &&
+			!['metadata', 'type', 'sourceVisibility', 'tag'].some(key => Object.hasOwn(raw, key));
+		const root = compact ? authorFields(raw) : raw;
 		knownFields(root, ROOT_FIELDS, 'rinspace.yaml');
-		if (string(root.type, 'type') !== project.manifestType) {
+		if (!compact && string(root.type, 'type') !== project.manifestType) {
 			throw new Error(`type does not match the ${project.kind} repository`);
 		}
 		const status = string(root.status, 'status');
@@ -180,6 +204,8 @@ export function parseRinspaceManifest(
 			}
 			if (!filePaths.has(`/${coverPath}`)) throw new Error(`cover ${coverPath} does not exist`);
 		}
+
+		if (compact) return { authority: 'rinspace.yaml', status: 'valid', format: format as 'markdown' | 'latex' | 'typst', entry };
 
 		const metadata = record(root.metadata, 'metadata');
 		knownFields(metadata, METADATA_FIELDS, 'metadata');

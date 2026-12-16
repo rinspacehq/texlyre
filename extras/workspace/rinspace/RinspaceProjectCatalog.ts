@@ -62,6 +62,8 @@ export interface ProjectWire {
 	creationState?: 'ready' | 'preparing' | 'attention';
 	permissions: { pull: boolean; push: boolean; admin: boolean };
 	management?: {
+		untitled?: boolean;
+		manifestCommit?: string;
 		contentId: string;
 		slug: string;
 		excerpt: string;
@@ -158,7 +160,7 @@ export function catalogProject(
 	)) return null;
 	return {
 		id: String(repository.id),
-		name: repository.rinspaceTitle?.trim() || repository.fullName,
+		name: management?.untitled ? management.contentId : repository.rinspaceTitle?.trim() || repository.fullName,
 		description: repository.description?.trim() || '',
 		repositoryLabel: repository.fullName,
 		contentType,
@@ -181,6 +183,8 @@ export function catalogProject(
 		},
 		...(management ? { management: {
 			contentId: management.contentId,
+			...(/^[a-f0-9]{40}$/.test(management.manifestCommit || '') ? { manifestCommit: management.manifestCommit } : {}),
+			...(management.untitled ? { untitled: true } : {}),
 			slug: management.slug.trim(),
 			excerpt: management.excerpt?.trim() || '',
 			coverUrl: management.coverUrl?.trim() || '',

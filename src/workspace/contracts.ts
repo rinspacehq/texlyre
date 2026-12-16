@@ -57,6 +57,8 @@ export interface WorkspaceCatalogProject {
 	readonly readiness?: 'ready' | 'preparing' | 'attention';
 	readonly openIntent: Readonly<Record<string, string>>;
 	readonly management?: {
+		readonly untitled?: boolean;
+		readonly manifestCommit?: string;
 		readonly contentId: string;
 		readonly slug: string;
 		readonly excerpt: string;

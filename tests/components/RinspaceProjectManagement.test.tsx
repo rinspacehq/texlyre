@@ -67,3 +67,20 @@ it('keeps type and format fixed while saving editable metadata', async () => {
 	}), expect.any(AbortSignal), 'alice'));
 	expect(saved).toHaveBeenCalled();
 });
+
+it('shows the repository number as a hint and requires a real title for publication', async () => {
+	const untitled = { ...project, name: '9', management: { ...project.management!, untitled: true, tags: [] } };
+	render(<RinspaceProjectEdit project={untitled} publishSource onClose={() => {}} onSaved={jest.fn()} />);
+	const name = screen.getByLabelText('Project Name');
+	expect(name).toHaveAttribute('placeholder', '9');
+	expect(name).toHaveValue('');
+	const draft = screen.getByRole('button', { name: 'Save Draft' });
+	await waitFor(() => expect(draft).toBeEnabled());
+	fireEvent.change(screen.getByLabelText('Publication status'), { target: { value: 'published' } });
+	const publish = screen.getByRole('button', { name: 'Publish' });
+	expect(publish).toBeDisabled();
+	fireEvent.change(name, { target: { value: '第一篇文章' } });
+	expect(publish).toBeEnabled();
+	fireEvent.click(publish);
+	await waitFor(() => expect(update).toHaveBeenCalledWith('41', expect.objectContaining({ title: '第一篇文章', tagIds: [] }), expect.anything(), 'alice'));
+});

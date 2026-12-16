@@ -58,7 +58,7 @@ test.each([
 	if (book) mockReadBook.mockResolvedValue({ catalog: { chapters: [{ path: 'chapter.md' }] } });
 	render(<MilkdownViewer fileId='article' fileName={name} content={browserBytes('# Original\n')} />);
 	await screen.findByLabelText('source');
-	if (titled) expect(mockHeadingRule).toHaveBeenCalledWith('first-block');
+	if (titled) expect(mockHeadingRule).toHaveBeenCalledWith(coordinate === 'a/42' ? 'external' : 'first-block');
 	else expect(mockHeadingRule).not.toHaveBeenCalled();
 });
 
