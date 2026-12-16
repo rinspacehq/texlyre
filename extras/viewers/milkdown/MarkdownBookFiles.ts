@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { load } from 'js-yaml';
 import { nanoid } from 'nanoid';
 import { t } from '@/i18n';
 import { fileStoreService } from '@/services/FileStoreService';
@@ -13,7 +14,7 @@ export const markdownFileText = (file: FileNode): string => {
 	throw new Error(t('Chapter is unavailable'));
 };
 
-export interface MarkdownBookSnapshot { file: FileNode; source: string; catalog: MarkdownBookCatalog; files: FileNode[] }
+export interface MarkdownBookSnapshot { displayTitle?: string; file: FileNode; source: string; catalog: MarkdownBookCatalog; files: FileNode[] }
 
 export async function readMarkdownBook(): Promise<MarkdownBookSnapshot> {
 	const file = await fileStoreService.getFileByPath('/main.md', false);
@@ -26,7 +27,17 @@ export async function readMarkdownBook(): Promise<MarkdownBookSnapshot> {
 	const ids = metadata.filter(value => paths.has(value.path)).map(value => value.id);
 	const chapters = await fileStoreService.getFilesByIds(ids);
 	const files = [...metadata.filter(value => !paths.has(value.path)), ...chapters];
-	return { file, source, files, catalog };
+	// Keep the legacy catalog intact when reordering chapters. Reading the
+	// display title must never copy manifest metadata into main.md.
+	let displayTitle = catalog.title;
+	const manifest = await fileStoreService.getFileByPath('/rinspace.yaml', false);
+	if (manifest?.type === 'file' && !manifest.isDeleted) {
+		try {
+			const parsed = load(markdownFileText(manifest)) as { title?: unknown } | null;
+			if (typeof parsed?.title === 'string' && parsed.title.trim()) displayTitle = parsed.title.trim();
+		} catch { /* Manifest validation reports syntax errors separately. */ }
+	}
+	return { file, source, files, catalog, displayTitle };
 }
 
 function assertProject(projectId: string) {
@@ -69,6 +80,19 @@ export async function addMarkdownChapter(projectId: string, path: string, title:
 	}
 }
 
+// Only the first nonblank line can name the chapter. Later H1s may be
+// inside literal code examples and must never be changed by a rename.
+const leadingHeading = /^((?:[ \t]*\r?\n)*)# ([^\r\n]+)(?=\r?\n|$)/;
+export function markdownChapterTitle(source: string, path: string): string {
+	return leadingHeading.exec(source)?.[2].trim() || path.split('/').pop()!.replace(/\.md$/, '');
+}
+
+export function withChapterTitle(source: string, title: string): string {
+	if (leadingHeading.test(source)) return source.replace(leadingHeading, (_, prefix) => prefix + '# ' + title.trim());
+	const eol = source.includes('\r\n') ? '\r\n' : '\n';
+	return '# ' + title.trim() + eol + eol + source;
+}
+
 export async function renameMarkdownChapter(projectId: string, oldPath: string, path: string, title: string): Promise<void> {
 	validateChapterPath(path);
 	if (!title.trim() || /[\r\n]/.test(title)) throw new Error(t('Chapter title is required'));
@@ -82,7 +106,7 @@ export async function renameMarkdownChapter(projectId: string, oldPath: string, 
 	const file = snapshot.files.find(value => value.path === `/${oldPath}`);
 	if (!file || !snapshot.catalog.chapters.some(value => value.path === oldPath)) throw new Error(t('Chapter is unavailable'));
 	const source = markdownFileText(file);
-	const content = /^# .+$/m.test(source) ? source.replace(/^# .+$/m, () => `# ${title.trim()}`) : `# ${title.trim()}\n\n${source}`;
+	const content = withChapterTitle(source, title);
 	if (path !== oldPath) {
 		const moved = await fileStoreService.moveTextFileIfUnchanged(file.id, file.path, source, `/${path}`);
 		if (moved.status !== 'updated') throw new Error(t('The book changed. Your files have been retained. Reload its catalog.'));

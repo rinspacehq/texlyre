@@ -29,7 +29,8 @@ interface Props {
 	showToolbar?: boolean;
 	syncExternalChanges?: boolean;
 	onPaste?(view: EditorView, event: ClipboardEvent): boolean;
-	getCurrentFilePath(): string;
+	restrictHeadings?: boolean;
+	getCurrentFilePath: () => string;
 	enabledPlugins?: Set<string>;
 	textDirection?: 'auto' | 'ltr' | 'rtl';
 	highlightTheme?: HighlightTheme;
@@ -72,7 +73,7 @@ const SharedFileEditor: React.FC<Props> = props => {
 	}, [editor]);
 	return <MilkdownProvider>
 		<div ref={root} className='milkdown-editor-shell rinspace-document-editor' dir={props.textDirection === 'auto' ? undefined : props.textDirection}>
-			{props.showToolbar !== false && <div className='rinspace-document-toolbar'><MilkdownToolbar
+			{props.showToolbar !== false && <div className='rinspace-document-toolbar'><MilkdownToolbar restrictHeadings={props.restrictHeadings}
 				editor={editor}
 				getCurrentFilePath={props.getCurrentFilePath}
 				onDisplayMath={() => handle.current?.insertDisplayMath()}

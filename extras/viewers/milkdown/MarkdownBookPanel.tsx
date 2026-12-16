@@ -6,7 +6,7 @@ import Modal from '@/components/common/Modal';
 import { PlusIcon, EditIcon, TrashIcon, ChevronUpIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon } from '@/components/common/Icons';
 import { fileStorageEventEmitter } from '@/services/FileStoreService';
 import { linkNavigationService } from '@/services/LinkNavigationService';
-import { addMarkdownChapter, changeMarkdownBook, markdownFileText, readMarkdownBook, removeMarkdownChapter, renameMarkdownChapter, type MarkdownBookSnapshot } from './MarkdownBookFiles';
+import { addMarkdownChapter, changeMarkdownBook, markdownChapterTitle, markdownFileText, readMarkdownBook, removeMarkdownChapter, renameMarkdownChapter, type MarkdownBookSnapshot } from './MarkdownBookFiles';
 import { indentMarkdownChapter, moveMarkdownChapter } from './MarkdownBookCatalog';
 
 export default function MarkdownBookPanel({ projectId }: { projectId: string }) {
@@ -38,7 +38,7 @@ export default function MarkdownBookPanel({ projectId }: { projectId: string }) 
 	};
 	const chapterTitle = (path: string) => {
 		const file = snapshot?.files.find(value => value.path === `/${path}`);
-		return file ? /^# (.+)$/m.exec(markdownFileText(file))?.[1]?.trim() || path.split('/').pop()! : path;
+		return file ? markdownChapterTitle(markdownFileText(file), path) : path;
 	};
 	const canIndent = (index: number, delta: -1 | 1) => {
 		if (!snapshot) return false;
@@ -46,12 +46,12 @@ export default function MarkdownBookPanel({ projectId }: { projectId: string }) 
 	};
 	return <section className='ui-stack rinspace-book-catalog' data-gap='md' aria-label={t('Book chapters')}>
 		<div className='ui-toolbar' data-justify='between'>
-			<h2>{snapshot?.catalog.title || t('Book chapters')}</h2>
+			<h2>{snapshot?.displayTitle || t('Book chapters')}</h2>
 			<button type='button' className='button secondary' disabled={busy || !snapshot} onClick={() => {
 				let index = (snapshot?.catalog.chapters.length ?? 0) + 1;
 				const paths = new Set(snapshot?.files.map(value => value.path));
 				while (paths.has(`/chapters/chapter-${String(index).padStart(2, '0')}.md`)) index++;
-				setEdit({ path: `chapters/chapter-${String(index).padStart(2, '0')}.md`, title: '' });
+				setEdit({ path: `chapters/chapter-${String(index).padStart(2, '0')}.md`, title: t('Chapter {{number}}', { number: index }) });
 			}}><PlusIcon />{t('New chapter')}</button>
 		</div>
 		{error && <p className='ui-message' data-tone='error' role='alert'>{error}</p>}

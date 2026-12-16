@@ -63,7 +63,7 @@ export async function publicationIsActive(project: WorkspaceCatalogProject, comm
 
 export function publicationMatchesIntent(project: WorkspaceCatalogProject, input: ProjectManagementIntent): boolean {
 	const management = project.management;
-	return Boolean(management && project.name === input.title && management.excerpt === input.excerpt &&
+	return Boolean(management && (management.untitled ? '' : project.name) === input.title && management.excerpt === input.excerpt &&
 		management.sourceVisibility === input.sourceVisibility && management.publicationStatus === input.publicationStatus &&
 		management.coverUrl === input.coverRef &&
 		JSON.stringify(management.tags.map(tag => tag.id).sort()) === JSON.stringify([...input.tagIds].sort()));

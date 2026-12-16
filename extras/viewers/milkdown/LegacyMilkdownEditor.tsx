@@ -26,6 +26,7 @@ interface MilkdownEditorProps {
 	showToolbar?: boolean;
 	syncExternalChanges?: boolean;
 	onPaste?: (view: EditorView, event: ClipboardEvent) => boolean;
+	restrictHeadings?: boolean;
 	getCurrentFilePath: () => string;
 	enabledPlugins?: Set<string>;
 	textDirection?: 'auto' | 'ltr' | 'rtl';
@@ -204,7 +205,7 @@ const MilkdownEditor: React.FC<MilkdownEditorProps> = (props) => (
 	<MilkdownProvider>
 		<div className='milkdown-editor-shell'>
 			{props.showToolbar !== false && (
-				<MilkdownToolbar getCurrentFilePath={props.getCurrentFilePath} />
+				<MilkdownToolbar restrictHeadings={props.restrictHeadings} getCurrentFilePath={props.getCurrentFilePath} />
 			)}
 			<MilkdownInner {...props} />
 		</div>

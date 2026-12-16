@@ -2929,6 +2929,7 @@
   "Draft saved": "Draft saved",
   "Book chapters": "Book chapters",
   "New chapter": "New chapter",
+  "Chapter {{number}}": "Chapter {{number}}",
   "Chapter title": "Chapter title",
   "Edit chapter": "Edit chapter",
   "Delete chapter": "Delete chapter",
@@ -2979,5 +2980,7 @@
   "Unable to render the Quiver diagram": "Unable to render the Quiver diagram",
   "Unable to export the Quiver diagram": "Unable to export the Quiver diagram",
   "Quiver diagram": "Quiver diagram",
+  "Publication settings changed in Git. Sync the repository and reopen the project before saving.": "Publication settings changed in Git. Sync the repository and reopen the project before saving.",
+  "Save and push your rinspace.yaml changes in Git before editing publication settings.": "Save and push your rinspace.yaml changes in Git before editing publication settings.",
   "Updating local copy...": "Updating local copy..."
 }

@@ -66,4 +66,25 @@ it('explicitly saves an inactive visual draft and refuses an external-source con
 	await expect(saveProjectEditorDrafts(projectId)).rejects.toThrow();
 	expect((await fileStoreService.getFile('one'))?.content).toBe('external writer');
 	expect(editorDraftService.peek(identity)?.document.toString()).toBe('local unsaved');
+	// Resolve the simulated conflict so the queued retry cannot escape the test.
+	await fileStoreService.db!.put('files', { ...external, content: original + '\n人工与琳的草稿' });
+	await saveProjectEditorDrafts(projectId);
+	expect((await fileStoreService.getFile('one'))?.content).toBe('local unsaved');
+});
+
+it('leaves a fenced shell comment intact when giving a chapter its first title', async () => {
+	const { withChapterTitle, markdownChapterTitle } = await import('@extras/viewers/milkdown/MarkdownBookFiles');
+	const source = '~~~sh\r\n# comment\r\n~~~\r\n# Later';
+	expect(markdownChapterTitle(source, 'chapters/one.md')).toBe('one');
+	expect(withChapterTitle(source, 'New')).toBe('# New\r\n\r\n' + source);
+	expect(withChapterTitle('\n# Old\n\n# Later', 'New')).toBe('\n# New\n\n# Later');
+});
+
+it('displays the manifest title and keeps it out of catalog edits', async () => {
+	await fileStoreService.db!.put('files', { id: 'yaml', path: '/rinspace.yaml', name: 'rinspace.yaml', type: 'file', content: 'title: 新书名\nstatus: draft\n', lastModified: 1, isBinary: false });
+	expect((await readMarkdownBook()).displayTitle).toBe('新书名');
+	await addMarkdownChapter(projectId, 'chapters/three.md', '第三章');
+	const updated = await readMarkdownBook();
+	expect(updated.source).not.toContain('新书名');
+	expect(updated.catalog.title).toBe('Book');
 });

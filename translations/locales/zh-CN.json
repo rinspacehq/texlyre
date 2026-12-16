@@ -3047,6 +3047,7 @@
   "Draft saved": "草稿已保存",
   "Book chapters": "书籍目录",
   "New chapter": "新建章节",
+  "Chapter {{number}}": "第 {{number}} 章",
   "Chapter title": "章节标题",
   "Edit chapter": "编辑章节",
   "Delete chapter": "删除章节",
@@ -3097,5 +3098,7 @@
   "Unable to render the Quiver diagram": "交换图渲染失败",
   "Unable to export the Quiver diagram": "交换图导出失败，请重试",
   "Quiver diagram": "Quiver 交换图",
+  "Publication settings changed in Git. Sync the repository and reopen the project before saving.": "Git 中的发布资料已变更。请同步仓库并重新打开项目后再保存。",
+  "Save and push your rinspace.yaml changes in Git before editing publication settings.": "请先在 Git 中提交并推送 rinspace.yaml 的修改，再编辑发布资料。",
   "Updating local copy...": "正在同步本地副本…"
 }

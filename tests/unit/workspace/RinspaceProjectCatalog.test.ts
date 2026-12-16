@@ -183,3 +183,16 @@ describe('Rinspace project catalog', () => {
 		await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
 	});
 });
+
+it('uses the content ID only as a display label for an untitled project', async () => {
+	const { catalogProject } = await import('@src/plugins/workspace/rinspace/RinspaceProjectCatalog');
+	const item = catalogProject({
+		id: 901, name: '42', fullName: 'b/42', description: '', private: true, archived: false,
+		defaultBranch: 'main', objectFormat: 'sha1', access: 'owner',
+		permissions: { pull: true, push: true, admin: false },
+		management: { untitled: true, contentId: '42', slug: 'draft', sourceFormat: 'markdown', excerpt: '',
+			coverUrl: '', tags: [], sourceVisibility: 'private', publicationStatus: 'draft' },
+	});
+	expect(item?.name).toBe('42');
+	expect(item?.management?.untitled).toBe(true);
+});

@@ -26,7 +26,7 @@ jest.mock('@src/hooks/useSecrets', () => ({ useSecrets: () => ({}) }));
 jest.mock('@src/services/EditorDraftService', () => ({ editorDraftService: { listDirty: () => [] } }));
 jest.mock('@src/services/EditorFileSaveService', () => ({ saveProjectEditorDrafts: jest.fn(async () => undefined) }));
 jest.mock('@src/services/FileStoreService', () => ({ fileStoreService: { getCurrentProjectId: () => 'workspace' } }));
-jest.mock('@src/services/GitService', () => ({ gitService: { getHeadOid: jest.fn(async () => 'a'.repeat(40)), getChanges: jest.fn(async () => []), mergeBranch: jest.fn(async () => ({ status: 'merged' })), commit: jest.fn(), resetAll: jest.fn() } }));
+jest.mock('@src/services/GitService', () => ({ gitService: { getHeadOid: jest.fn(async () => 'a'.repeat(40)), getChanges: jest.fn(async () => []), compareFile: jest.fn(), mergeBranch: jest.fn(async () => ({ status: 'merged' })), commit: jest.fn(), resetAll: jest.fn() } }));
 jest.mock('@src/services/GitSyncService', () => ({ gitSyncService: { push: jest.fn(async () => ({ canonicalOid: 'a'.repeat(40) })), fetchForMerge: jest.fn(async () => ({ remoteOid: 'b'.repeat(40), temporaryBranch: 'receipt' })), markFetchedSynced: jest.fn(), discardFetched: jest.fn() } }));
 jest.mock('@extras/workspace/rinspace/RinspaceSession', () => ({ loadRinspaceSession: jest.fn(async () => ({ user: { id: 'alice' } })) }));
 jest.mock('@extras/workspace/rinspace/RinspaceProjectCatalog', () => ({ catalogProject: () => mockCatalogProject }));
@@ -34,9 +34,11 @@ jest.mock('@extras/workspace/rinspace/RinspaceLegacyDraftRecovery', () => ({ __e
 jest.mock('@extras/viewers/milkdown/MarkdownBookFiles', () => ({}));
 jest.mock('@extras/workspace/rinspace/RinspaceProjectEdit', () => ({ __esModule: true, default: (props: ComponentProps<typeof RinspaceProjectEdit>) => <><output>{props.project.management?.publicationStatus}:{props.project.management?.excerpt}</output><button disabled={props.disabled} onClick={async () => {
   props.onBusyChange?.(true);
+  try {
   const intent = await props.beforeSave?.({ title: 'Author article', publicationStatus: 'published', excerpt: '', coverRef: '', sourceVisibility: 'private', tagIds: [] }, new AbortController().signal);
   mockSavedIntent(intent);
   await props.onSaved(mockResult, mockAcceptedProject);
+  } catch (error) { mockSavedIntent(error); props.onBusyChange?.(false); }
 }}>Publish manuscript</button></> }));
 
 const context = { binding: { workspaceId: 'workspace', repositoryId: '41', repositoryFullName: 'a/9', ref: 'refs/heads/main' }, identity: { actorId: 'alice' }, capabilities: ['read-source', 'write-source', 'push'] };
@@ -284,4 +286,16 @@ test('switching away clears the prior panel and cancels its late local receipt',
   await act(async () => finish({ remoteOid: pending, localOid: pending, temporaryBranch: 'receipt', providerName: 'Rinspace', repositoryLabel: 'a/9', remoteBranch: 'main' }));
   expect(gitService.mergeBranch).not.toHaveBeenCalled();
   expect(gitSyncService.markFetchedSynced).not.toHaveBeenCalled();
+});
+
+test.each(['dirty', 'committed'])('protects %s Git metadata before auto-committing the manuscript', async state => {
+  mockCatalogProject = { ...mockProject, management: { ...mockProject.management!, manifestCommit: pending } };
+  if (state === 'dirty') jest.mocked(gitService.getChanges).mockResolvedValueOnce([{ path: '/rinspace.yaml', type: 'modified' }] as never);
+  else jest.mocked(gitService.compareFile).mockResolvedValueOnce({ path: 'rinspace.yaml' } as never);
+  render(<RinspacePublishToolbar projectId='workspace' runtime={runtime} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Publish', exact: true }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Publish manuscript' }));
+  await waitFor(() => expect(mockSavedIntent).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('Git') })));
+  expect(gitService.commit).not.toHaveBeenCalled();
+  expect(gitSyncService.push).not.toHaveBeenCalled();
 });

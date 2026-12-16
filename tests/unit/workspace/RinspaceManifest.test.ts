@@ -72,3 +72,19 @@ tags:
 		expect(pdfArticle).toEqual(expect.objectContaining({ status: 'invalid' }));
 	});
 });
+
+describe('bound author files', () => {
+	it.each([
+		['a', 'title: ""\nstatus: draft\ntags: []', 'main.md', 'markdown'],
+		['b', 'title: Book\nstatus: published\ntags: [数学, "42"]', 'main.md', 'markdown'],
+		['a', 'entry: main.tex\nstatus: draft', 'main.tex', 'latex'],
+		['b', 'entry: main.typ\nstatus: draft', 'main.typ', 'typst'],
+	])('resolves %s %s', (owner, text, entry, format) => {
+		expect(parseRinspaceManifest(text, owner, '42', files(entry))).toMatchObject({ status: 'valid', format, entry });
+	});
+	it.each(['status: published', 'status: draft\nmetadata: {rinspacePostId: "3"}',
+		'status: draft\nowner: ali', 'status: draft\nentry: main.tex\nbuild: {format: typst}',
+		'status: draft\ntags: [a, a]', 'status: draft\ntitle: ' + '字'.repeat(181)])('rejects %s', text => {
+		expect(parseRinspaceManifest(text, 'b', '42', files('main.md','main.tex')).status).toBe('invalid');
+	});
+});

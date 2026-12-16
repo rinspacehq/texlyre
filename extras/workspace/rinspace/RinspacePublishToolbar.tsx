@@ -17,7 +17,6 @@ import { loadRinspaceSession, type RinspaceNativeSession } from './RinspaceSessi
 import { publicationRead, publicationIsActive, publicationMatchesIntent, publishManagedProject, PublicationUnconfirmedError, type PublicationProgress } from './RinspacePublication';
 import RinspaceProjectEdit from './RinspaceProjectEdit';
 import type { ProjectManagementResult } from './RinspaceProjectCreation';
-import { changeMarkdownBook, readMarkdownBook } from '../../viewers/milkdown/MarkdownBookFiles';
 import type { ProjectManagementIntent } from './RinspaceProjectCreation';
 import { rinspaceAuthoringActivity } from './RinspaceAuthoringActivity';
 import RinspaceLegacyDraftRecovery from './RinspaceLegacyDraftRecovery';
@@ -83,7 +82,7 @@ function RinspacePublishControls({ projectId, runtime }: Props) {
 				// submitted settings so reopening cannot silently submit older values.
 				const saved = acceptedForm.current;
 				if (saved?.management && !publicationMatchesIntent(item, {
-					title: saved.name, excerpt: saved.management.excerpt, coverRef: saved.management.coverUrl,
+					title: saved.management.untitled ? '' : saved.name, excerpt: saved.management.excerpt, coverRef: saved.management.coverUrl,
 					sourceVisibility: saved.management.sourceVisibility, publicationStatus: saved.management.publicationStatus,
 					tagIds: saved.management.tags.map(tag => tag.id),
 				})) return;
@@ -101,7 +100,7 @@ function RinspacePublishControls({ projectId, runtime }: Props) {
 			throw new Error(t('Rinspace account changed. Reopen project management for the current account.'));
 		return context;
 	};
-	const prepareSource = async (input: ProjectManagementIntent, requestSignal?: AbortSignal) => {
+	const prepareSource = async (_input: ProjectManagementIntent, requestSignal?: AbortSignal) => {
 		const context = assertCurrent();
 		if (accepting.current) throw new Error(t('Updating local copy...'));
 		const signal = requestSignal ? AbortSignal.any([requestSignal, contextAbort.current.signal]) : contextAbort.current.signal;
@@ -114,14 +113,21 @@ function RinspacePublishControls({ projectId, runtime }: Props) {
 		releaseActivity.current = rinspaceAuthoringActivity.acquire(projectId!);
 		await saveProjectEditorDrafts(projectId!);
 		signal.throwIfAborted(); assertCurrent();
-		if (project?.contentType === 'book' && project.management?.sourceFormat === 'markdown') {
-			const snapshot = await readMarkdownBook();
-			if (snapshot.catalog.title !== input.title)
-				await changeMarkdownBook(projectId!, value => ({ ...value, title: input.title }));
+		const changes = await gitService.getChanges(projectId!);
+		if (changes.some(change => change.path.replace(/^\//, '') === 'rinspace.yaml'))
+			throw new Error(t('Save and push your rinspace.yaml changes in Git before editing publication settings.'));
+		// An already committed manifest never appears in getChanges(). Compare
+		// this one file with the exact revision used to populate the form.
+		const projected = project?.management?.manifestCommit;
+		if (projected) {
+			const head = await gitService.getHeadOid(projectId!);
+			if (!head || (head !== projected && await gitService.compareFile(projectId!, 'rinspace.yaml',
+				{ kind: 'commit', oid: projected }, { kind: 'commit', oid: head }))) {
+				throw new Error(t('Publication settings changed in Git. Sync the repository and reopen the project before saving.'));
+			}
 		}
-		assertCurrent();
-		signal.throwIfAborted();
-		if ((await gitService.getChanges(projectId!)).length)
+		signal.throwIfAborted(); assertCurrent();
+		if (changes.length)
 			await gitService.commit(projectId!, 'Update manuscript', user);
 		if (editorDraftService.listDirty(projectId!).length)
 			throw new Error(t('The document changed while saving. Save the latest changes before publishing.'));

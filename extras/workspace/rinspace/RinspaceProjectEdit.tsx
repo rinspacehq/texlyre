@@ -42,9 +42,9 @@ const RinspaceProjectEdit: React.FC<Props> = ({
 }) => {
 	const management = project.management;
 	const [actorId, setActorId] = useState('');
-	const [title, setTitle] = useState(project.name);
+	const [title, setTitle] = useState(management?.untitled ? '' : project.name);
 	const [excerpt, setExcerpt] = useState(
-		management?.excerpt || project.description,
+		management?.excerpt ?? project.description,
 	);
 	const [coverRef, setCoverRef] = useState(management?.coverUrl || '');
 	const [visibility, setVisibility] = useState<'private' | 'open'>(
@@ -123,7 +123,7 @@ const RinspaceProjectEdit: React.FC<Props> = ({
 		);
 
 	const save = async () => {
-		if (!title.trim() || !actorId || blocked || saving.current) return;
+		if ((!title.trim() && publicationStatus === 'published') || !actorId || blocked || saving.current) return;
 		saving.current = true;
 		setBusy(true);
 		setError('');
@@ -146,8 +146,8 @@ const RinspaceProjectEdit: React.FC<Props> = ({
 				actorId,
 			);
 			await onSaved(result, {
-				...project, name: input.title, description: input.excerpt,
-				management: { ...management, excerpt: input.excerpt, coverUrl: input.coverRef,
+				...project, name: input.title || management.contentId, description: input.excerpt,
+				management: { ...management, manifestCommit: result.pendingCommit || management.manifestCommit, untitled: !input.title, excerpt: input.excerpt, coverUrl: input.coverRef,
 					sourceVisibility: input.sourceVisibility, publicationStatus: input.publicationStatus,
 					tags: selectedTags.map(({ id, displayName }) => ({ id, displayName })),
 				},
@@ -191,6 +191,7 @@ const RinspaceProjectEdit: React.FC<Props> = ({
 				<input
 					className='ui-field-control'
 					maxLength={180}
+					placeholder={management.contentId}
 					disabled={blocked}
 					value={title}
 					onChange={(event) => setTitle(event.target.value)}
@@ -324,7 +325,7 @@ const RinspaceProjectEdit: React.FC<Props> = ({
 				<button
 					type='button'
 					className='button primary'
-					disabled={blocked || !actorId || !title.trim()}
+					disabled={blocked || !actorId || (publicationStatus === 'published' && !title.trim())}
 					onClick={() => void save()}
 				>
 					{blocked ? busyLabel || t('Saving...') : publishSource

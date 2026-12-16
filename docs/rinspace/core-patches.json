@@ -411,7 +411,7 @@
         "src/services/FileStoreService.ts",
         "src/components/history/GitHistoryPanel.tsx"
       ],
-      "purpose": "Expose an optional host toolbar slot and explicit project creation intent. Share project/file drafts across visual and source engines, flush pending widget input only for explicit save/host operations, and save inactive drafts conditionally before Git commits. Import binary project assets without overwriting existing files. Keep all product publishing, identity and book UI in extras.",
+      "purpose": "Expose an optional host toolbar slot and explicit project creation intent. Distinguish an untitled draft from its host-provided display label. Share project/file drafts across visual and source engines, flush pending widget input only for explicit save/host operations, and save inactive drafts conditionally before Git commits. Import binary project assets without overwriting existing files. Keep all product publishing, identity and book UI in extras.",
       "tests": [
         "tests/services/EditorDraftService.test.ts",
         "tests/services/HostFileEditorService.test.ts",
