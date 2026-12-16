@@ -357,10 +357,8 @@ const createTeXlyreMobileTheme = (): ThemePlugin => {
 					updateMobileView('editor');
 				} else {
 					const savedView = localStorage.getItem('texlyre-mobile-view');
-					if (savedView) {
-						currentView = savedView as typeof currentView;
-						updateMobileView(savedView);
-					}
+					currentView = savedView === 'explorer' || savedView === 'output' || savedView === 'chat' ? savedView : 'editor';
+					updateMobileView(currentView);
 				}
 			} else {
 				cleanupMobileNavigation();

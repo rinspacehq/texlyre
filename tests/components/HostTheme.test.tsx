@@ -16,7 +16,7 @@ jest.mock('@src/hooks/useSettings', () => ({ useSettings: () => ({ getSetting: (
 jest.mock('@src/hooks/useProperties', () => ({ useProperties: () => ({ getProperty: () => undefined, isReady: true }) }));
 jest.mock('@src/plugins/PluginRegistry', () => ({ pluginRegistry: {
 	getWorkspaceExtensions: () => ({ theme: mockHost }),
-	getThemes: () => [{ id: 'test', getThemeVariants: () => [{ id: 'light', isDark: false }, { id: 'dark', isDark: true }, { id: 'nord', isDark: true }], applyTheme: mockApply, applyLayout: () => {}, getLayout: () => null }],
+	getThemes: () => ['test', 'narrow'].map(id => ({ id, getThemeVariants: () => [{ id: 'light', isDark: false }, { id: 'dark', isDark: true }, { id: 'nord', isDark: true }], applyTheme: mockApply, applyLayout: () => {}, getLayout: () => null })),
 } }));
 
 function Probe() {
@@ -66,4 +66,16 @@ test('a custom palette stays editor-only', () => {
 	mockPreference = 'light'; act(() => mockListener());
 	expect(screen.getByRole('status')).toHaveTextContent('nord:nord');
 	expect(mockWrite).not.toHaveBeenCalled();
+});
+
+test('a host can temporarily substitute a responsive theme without changing the selected one', () => {
+	let narrow = true;
+	mockHost = { ...mockHost!, getResponsiveThemeId: () => narrow ? 'narrow' : undefined };
+	function Current() { return <output>{useTheme().currentThemePlugin?.id}</output>; }
+	render(<ThemeProvider defaultThemeId='test'><Current /></ThemeProvider>);
+	expect(screen.getByRole('status')).toHaveTextContent('narrow');
+	narrow = false;
+	act(() => mockListener());
+	expect(screen.getByRole('status')).toHaveTextContent('test');
+	expect(mockUpdate).not.toHaveBeenCalled();
 });

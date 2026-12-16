@@ -6,6 +6,7 @@ test('standalone origins do not read, write or subscribe to host preferences', (
 	const write = jest.spyOn(Storage.prototype, 'setItem');
 	const listener = jest.fn();
 	expect(rinspaceTheme.getPreference()).toBeUndefined();
+	expect(rinspaceTheme.getResponsiveThemeId?.()).toBeUndefined();
 	rinspaceTheme.setPreference('dark');
 	const stop = rinspaceTheme.subscribe(listener);
 	window.dispatchEvent(new Event('focus'));

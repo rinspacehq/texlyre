@@ -37,3 +37,23 @@ test('falls back to memory when persistence is blocked', () => {
 	rinspaceTheme.setPreference('light');
 	expect(rinspaceTheme.getPreference()).toBe('light');
 });
+
+test('a narrow managed viewport requests mobile layout and restores the desktop choice on resize', () => {
+	const initial = window.innerWidth;
+	const listener = jest.fn();
+	const stop = rinspaceTheme.subscribe(listener);
+	try {
+		localStorage.setItem('texlyre-settings', JSON.stringify({ 'theme-plugin': 'texlyre-compact-theme' }));
+		Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });
+		window.dispatchEvent(new Event('resize'));
+		expect(listener).toHaveBeenCalledTimes(1);
+		expect(rinspaceTheme.getResponsiveThemeId?.()).toBe('texlyre-mobile-theme');
+		Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 });
+		window.dispatchEvent(new Event('resize'));
+		expect(rinspaceTheme.getResponsiveThemeId?.()).toBeUndefined();
+		expect(JSON.parse(localStorage.getItem('texlyre-settings')!)['theme-plugin']).toBe('texlyre-compact-theme');
+	} finally {
+		stop();
+		Object.defineProperty(window, 'innerWidth', { configurable: true, value: initial });
+	}
+});

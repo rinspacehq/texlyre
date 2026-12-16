@@ -240,6 +240,8 @@ export interface WorkspaceExtensions {
 	readonly editorToolbar?: ComponentType<{ projectId?: string }>;
 	/** Optional host UI preference; unrelated to identity, projects or layout. */
 	readonly theme?: {
+		/** Temporary responsive layout. Never replace the saved desktop selection. */
+		getResponsiveThemeId?(): string | undefined;
 		getPreference(): 'light' | 'dark' | 'system' | undefined;
 		setPreference(preference: 'light' | 'dark' | 'system'): void;
 		subscribe(listener: () => void): () => void;

@@ -55,7 +55,15 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({
 	const { getProperty, isReady: arePropertiesReady } = useProperties();
 	const hostTheme = pluginRegistry.getWorkspaceExtensions().theme;
 	const [hostPreference, setHostPreference] = useState(() => hostTheme?.getPreference());
-	useEffect(() => hostTheme?.subscribe(() => setHostPreference(hostTheme.getPreference())), [hostTheme]);
+	const [responsiveThemeId, setResponsiveThemeId] = useState(() => hostTheme?.getResponsiveThemeId?.());
+	useEffect(() => {
+		const sync = () => {
+			setHostPreference(hostTheme?.getPreference());
+			setResponsiveThemeId(hostTheme?.getResponsiveThemeId?.());
+		};
+		sync();
+		return hostTheme?.subscribe(sync);
+	}, [hostTheme]);
 
 	useEffect(() => {
 		const themes = pluginRegistry.getThemes();
@@ -87,11 +95,12 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({
 	const currentThemePlugin = useMemo(() => {
 		if (availableThemes.length === 0) return null;
 		return (
+			availableThemes.find((theme) => theme.id === responsiveThemeId) ||
 			availableThemes.find((theme) => theme.id === currentThemeId) ||
 			availableThemes[0] ||
 			null
 		);
-	}, [availableThemes, currentThemeId]);
+	}, [availableThemes, currentThemeId, responsiveThemeId]);
 
 	const configuredLightVariant = getProperty('theme-toggle-light');
 	const configuredDarkVariant = getProperty('theme-toggle-dark');
