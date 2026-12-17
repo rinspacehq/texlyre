@@ -4,7 +4,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import WorkspaceProjectList from '@/components/project/WorkspaceProjectList';
 import RinspaceProjectEdit from '@extras/workspace/rinspace/RinspaceProjectEdit';
 import { loadRinspaceSession } from '@extras/workspace/rinspace/RinspaceSession';
-import { updateProject } from '@extras/workspace/rinspace/RinspaceProjectCreation';
+import { searchBindableTags, updateProject } from '@extras/workspace/rinspace/RinspaceProjectCreation';
 import type { WorkspaceCatalogProject } from '@/workspace/contracts';
 
 jest.mock('@extras/workspace/rinspace/RinspaceSession', () => ({ loadRinspaceSession: jest.fn() }));
@@ -83,4 +83,21 @@ it('shows the repository number as a hint and requires a real title for publicat
 	expect(publish).toBeEnabled();
 	fireEvent.click(publish);
 	await waitFor(() => expect(update).toHaveBeenCalledWith('41', expect.objectContaining({ title: '第一篇文章', tagIds: [] }), expect.anything(), 'alice'));
+});
+
+it('publishes only the chosen canonical tag IDs after changing the existing selection', async () => {
+	const id = '9007199254740993';
+	jest.mocked(searchBindableTags).mockResolvedValueOnce([
+		{ id, displayName: 'Geometry', usageScope: 'Geometric proofs', parentTagIds: ['3'] },
+	]);
+	render(<RinspaceProjectEdit project={project} publishSource onClose={() => {}} onSaved={jest.fn()} />);
+	fireEvent.click(screen.getByRole('button', { name: 'Remove Algebra' }));
+	fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Geometry' } });
+	fireEvent.click(await screen.findByRole('button', { name: /Geometry.*Add/ }));
+	expect(searchBindableTags).toHaveBeenCalledWith('Geometry', expect.any(AbortSignal), 'alice');
+	fireEvent.change(screen.getByLabelText('Publication status'), { target: { value: 'published' } });
+	fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
+	await waitFor(() => expect(update).toHaveBeenCalledWith('41', expect.objectContaining({
+		publicationStatus: 'published', tagIds: [id],
+	}), expect.any(AbortSignal), 'alice'));
 });

@@ -84,6 +84,7 @@ const AgentPanelHost: React.FC<AgentPanelHostProps> = ({
 	return (
 		<AuxiliaryPanelPortal
 			id='agent'
+			toolbarAction={plugin.toolbarAction}
 			label={`${plugin.name} · AI`}
 			icon={AgentIcon}
 			order={10}

@@ -1,6 +1,7 @@
 // src/plugins/PluginInterface.ts
 import type React from 'react';
 
+import type { PanelToolbarAction } from '../contexts/AuxiliarySidebarState';
 import type { Setting } from '../contexts/SettingsContext';
 import type { BackupStatus } from '../types/backup';
 import type { BibEntry } from '../types/bibliography';
@@ -30,6 +31,7 @@ export interface AgentPanelProps {
 /** Generic assistant surface. Product models, tools and policy stay in extras. */
 export interface AgentPlugin extends Plugin {
 	type: 'agent';
+	toolbarAction?: PanelToolbarAction;
 	/** Set to false to wait for the user to open the panel each time they enter a project. */
 	openPanelOnProjectLoad?: boolean;
 	isAvailable(context: HostContext): boolean;

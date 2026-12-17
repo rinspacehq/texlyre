@@ -2,11 +2,13 @@ import type React from 'react';
 import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 
+import type { PanelToolbarAction } from '../../contexts/AuxiliarySidebarState';
 import { useAuxiliarySidebar } from '../../hooks/useAuxiliarySidebar';
 
 interface AuxiliaryPanelPortalProps {
 	id: string;
 	label: string;
+	toolbarAction?: PanelToolbarAction;
 	icon: React.ComponentType;
 	order: number;
 	open: boolean;
@@ -17,6 +19,7 @@ interface AuxiliaryPanelPortalProps {
 const AuxiliaryPanelPortal: React.FC<AuxiliaryPanelPortalProps> = ({
 	id,
 	label,
+	toolbarAction,
 	icon,
 	order,
 	open,
@@ -35,11 +38,12 @@ const AuxiliaryPanelPortal: React.FC<AuxiliaryPanelPortalProps> = ({
 			registerPanel({
 				id,
 				label,
+				toolbarAction,
 				icon,
 				order,
 				onOpenChange: (nextOpen) => onOpenChangeRef.current(nextOpen),
 			}),
-		[id, label, icon, order, registerPanel],
+		[id, label, toolbarAction, icon, order, registerPanel],
 	);
 
 	useEffect(() => {

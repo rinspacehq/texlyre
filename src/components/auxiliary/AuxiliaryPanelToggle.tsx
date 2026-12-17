@@ -8,15 +8,16 @@ const AuxiliaryPanelToggle: React.FC<{ panelId: string }> = ({ panelId }) => {
 	const panel = panels.find((item) => item.id === panelId);
 	if (!panel) return null;
 	const open = activePanelId === panelId;
-	const Icon = panel.icon;
+	const action = panel.toolbarAction;
+	const Icon = action?.icon ?? panel.icon;
 
 	return (
 		<button
 			id={`auxiliary-toggle-${panelId}`}
 			type='button'
-			className={`ui-icon-button ${open ? 'active' : ''}`}
-			data-variant='subtle'
-			data-size='sm'
+			className={action ? 'button primary editor-tab-action' : `ui-icon-button ${open ? 'active' : ''}`}
+			data-variant={action ? undefined : 'subtle'}
+			data-size={action ? undefined : 'sm'}
 			aria-label={panel.label}
 			aria-expanded={open}
 			aria-controls={`auxiliary-panel-${panelId}`}
@@ -24,6 +25,7 @@ const AuxiliaryPanelToggle: React.FC<{ panelId: string }> = ({ panelId }) => {
 			onClick={() => open ? closePanel() : activatePanel(panelId)}
 		>
 			<Icon />
+			{action?.label}
 		</button>
 	);
 };

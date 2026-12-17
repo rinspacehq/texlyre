@@ -31,13 +31,13 @@ jest.mock('@extras/viewers/milkdown/MilkdownViewerPlugin', () => ({ PLUGIN_NAME:
 jest.mock('@extras/viewers/milkdown/milkdownSetup', () => ({ readMarkdown: jest.fn(), applyMarkdownHostEdits: jest.fn() }));
 jest.mock('@extras/viewers/milkdown/MilkdownEditor', () => () => null);
 jest.mock('@extras/viewers/milkdown/MarkdownBookFiles', () => ({ readMarkdownBook: () => mockReadBook() }));
-jest.mock('@extras/viewers/milkdown/MilkdownTextPane', () => ({ __esModule: true, default: function MockSourcePane({ fileId, markdown, onChange, registerView }: { fileId: string; markdown: string; onChange: (text: string) => void; registerView: (read: () => string) => void }) {
+jest.mock('@extras/viewers/milkdown/MilkdownTextPane', () => ({ __esModule: true, default: function MockSourcePane({ fileId, markdown, onChange, registerView, restrictHeadings }: { restrictHeadings: boolean; fileId: string; markdown: string; onChange: (text: string) => void; registerView: (read: () => string) => void }) {
 	const [text, setText] = useState(() => {
 		mockMounts.push({ fileId, markdown });
 		return markdown;
 	});
 	useEffect(() => { registerView(() => text); }, [registerView, text]);
-	return <textarea aria-label='source' value={text} onChange={event => { setText(event.target.value); onChange(event.target.value); }} />;
+	return <textarea aria-label='source' data-restricted={restrictHeadings} value={text} onChange={event => { setText(event.target.value); onChange(event.target.value); }} />;
 } }));
 
 beforeEach(() => {
@@ -57,7 +57,7 @@ test.each([
 	mockHostCoordinate = coordinate;
 	if (book) mockReadBook.mockResolvedValue({ catalog: { chapters: [{ path: 'chapter.md' }] } });
 	render(<MilkdownViewer fileId='article' fileName={name} content={browserBytes('# Original\n')} />);
-	await screen.findByLabelText('source');
+	expect(await screen.findByLabelText('source')).toHaveAttribute('data-restricted', String(titled));
 	if (titled) expect(mockHeadingRule).toHaveBeenCalledWith(coordinate === 'a/42' ? 'external' : 'first-block');
 	else expect(mockHeadingRule).not.toHaveBeenCalled();
 });
