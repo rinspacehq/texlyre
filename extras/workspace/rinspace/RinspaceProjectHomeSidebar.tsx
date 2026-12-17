@@ -144,7 +144,7 @@ const RinspaceProjectHomeSidebar: React.FC<Props> = ({
 								data-align='center'
 								data-justify='between'
 								data-padding='xs'
-								title={project.description}
+								title={project.description || undefined}
 								onClick={() => void onOpenProject(project)}
 							>
 								<span className='ui-list-content' data-grow='true'>

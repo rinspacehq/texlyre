@@ -34,6 +34,20 @@ beforeEach(() => {
 	jest.clearAllMocks();
 });
 
+it('shows the full excerpt on hover and omits the empty description in both views', () => {
+	localStorage.removeItem('texlyre-workspace-project-view');
+	const empty = { ...project, id: '42', name: 'Other article', repositoryLabel: 'a/42', description: '' };
+	const { container } = render(<WorkspaceProjectList projects={[project, empty]} onOpenProject={async () => {}} />);
+	for (const view of ['projects-grid', 'ui-list']) {
+		expect(container.querySelector('[data-role="workspace-projects"]')).toHaveClass(view);
+		expect(screen.getByText('Summary')).toHaveAttribute('title', 'Summary');
+		expect(container.querySelectorAll('.project-card-description')).toHaveLength(1);
+		expect(screen.getAllByText('a/42')).toHaveLength(1);
+		if (view === 'projects-grid') fireEvent.click(screen.getByTitle('List View'));
+	}
+	localStorage.removeItem('texlyre-workspace-project-view');
+});
+
 it('shows owner-only native card management actions', () => {
 	const edit = jest.fn();
 	const remove = jest.fn();

@@ -122,9 +122,8 @@ const WorkspaceProjectList: React.FC<Props> = ({
 					</div>
 				) : (
 					<div
-						className={
-							viewMode === 'list' ? 'projects-list ui-list' : 'projects-grid'
-						}
+						data-role='workspace-projects'
+						className={viewMode === 'list' ? 'ui-list' : 'projects-grid'}
 						data-gap={viewMode === 'list' ? 'xs' : undefined}
 					>
 						{sortedProjects.map((project) => (
@@ -143,9 +142,11 @@ const WorkspaceProjectList: React.FC<Props> = ({
 										{project.contentType}
 									</span>
 								</div>
-								<p className='project-card-description'>
-									{project.description || project.repositoryLabel}
-								</p>
+								{project.description && (
+									<p className='project-card-description' title={project.description}>
+										{project.description}
+									</p>
+								)}
 								<div
 									className='ui-meta'
 									data-role='project-meta'

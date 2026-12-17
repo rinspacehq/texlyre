@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {
+	catalogProject,
+	type ProjectWire,
 	RinspaceProjectCatalog,
 } from '@src/plugins/workspace/rinspace/RinspaceProjectCatalog';
 import {
@@ -143,6 +145,35 @@ describe('Rinspace project catalog', () => {
 		await expect(new RinspaceProjectCatalog(enabledRuntime(), malformed).listPage({page:1,pageSize:24},new AbortController().signal)).rejects.toThrow('scope or ordering');
 	});
 
+	it.each(['article', 'book'])('uses the saved %s excerpt and hides an empty one', (contentType) => {
+		const fullName = contentType === 'article' ? 'a/41' : 'b/41';
+		const management: NonNullable<ProjectWire['management']> = {
+			contentId: '41', slug: 'work', excerpt: '  A short introduction  ', coverUrl: '',
+			sourceFormat: 'markdown', sourceVisibility: 'private', publicationStatus: 'draft', tags: [],
+		};
+		const repository: ProjectWire = {
+			...project(41), fullName, rinspaceContentType: contentType,
+			description: `Managed by Rin Control Plane; canonical identity ${fullName}.`,
+			access: 'owner', objectFormat: 'sha1', management,
+		};
+		const item = catalogProject(repository);
+		expect(item?.description).toBe('A short introduction');
+		expect(item?.management?.excerpt).toBe(item?.description);
+		expect(item?.repositoryLabel).toBe(fullName);
+		const cleared = catalogProject({
+			...repository, description: 'Old Git description',
+			management: { ...management, excerpt: '  ' },
+		});
+		expect(cleared?.description).toBe('');
+	});
+
+	it('hides provisioning text without a management projection and keeps ordinary repository descriptions', () => {
+		const repo = { ...project(42, 'docs'), access: 'collaborator', objectFormat: 'sha1' } as const;
+		expect(catalogProject({ ...repo, description: 'Managed by Rin Control Plane; canonical identity docs/42.' })?.description).toBe('');
+		expect(catalogProject({ ...repo, description: '  User documentation  ' })?.description).toBe('User documentation');
+		expect(catalogProject({ ...repo, rinspaceContentType: 'book', description: 'Internal' })?.description).toBe('');
+	});
+
 	it('accepts owner management metadata and rejects it on collaborator rows', async () => {
 		const management = { contentId: '9', slug: 'article-9', excerpt: 'Summary', coverUrl: '', sourceFormat: 'latex', sourceVisibility: 'private', publicationStatus: 'draft', tags: [{ id: '7', displayName: 'Algebra' }] };
 		const owner = { ...project(41, 'a'), access: 'owner', management } as ReturnType<typeof project> & { access: 'owner'; management: typeof management };
@@ -184,8 +215,7 @@ describe('Rinspace project catalog', () => {
 	});
 });
 
-it('uses the content ID only as a display label for an untitled project', async () => {
-	const { catalogProject } = await import('@src/plugins/workspace/rinspace/RinspaceProjectCatalog');
+it('uses the content ID only as a display label for an untitled project', () => {
 	const item = catalogProject({
 		id: 901, name: '42', fullName: 'b/42', description: '', private: true, archived: false,
 		defaultBranch: 'main', objectFormat: 'sha1', access: 'owner',
