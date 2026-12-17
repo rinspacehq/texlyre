@@ -6,6 +6,18 @@ Cards omit empty and unavailable excerpts and keep the repository identifier
 in the metadata row. Grid and list views fit narrow panels. Ordinary Git
 repositories retain their own descriptions.
 
+The visual Markdown editor uses the theme’s text color for the insertion
+caret and the editor background for the writing surface. The caret stays
+steady when the operating system requests reduced motion.
+
+## Browser verification
+
+Open a private Markdown draft and switch between source and visual views.
+In light and dark themes, click in a paragraph, type Chinese text, press
+Left and start a new line. Check that the visual caret has a visible
+two-pixel border aligned with the insertion point, including on blank lines.
+Select a range to verify the caret disappears. Repeat on a narrow screen.
+
 ## Migration
 
 The editor uses the existing project catalog and its access checks.

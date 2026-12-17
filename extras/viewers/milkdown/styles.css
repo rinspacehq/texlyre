@@ -4,7 +4,8 @@
 	min-height: 0;
 	overflow: auto;
 }
-.rinspace-document-editor .milkdown-editor-host {
+.rinspace-document-editor .rin-markdown-document .milkdown-editor-host {
+	background-color: var(--editor-background, var(--pico-background));
 	min-height: 100%;
 }
 .rinspace-book-catalog {
@@ -202,6 +203,18 @@
 	caret-color: var(--pico-primary);
 	min-height: 100%;
 	box-sizing: border-box;
+}
+
+/* Crepe hides the native caret and draws a border. Its outline token is
+   optional in the host theme, so give the focused cursor a text color. */
+.milkdown-visual-pane .ProseMirror.virtual-cursor-enabled.ProseMirror-focused {
+	--prosemirror-virtual-cursor-color: var(--text-color, currentColor);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.milkdown-visual-pane .ProseMirror-focused .prosemirror-virtual-cursor-animation {
+		animation: none;
+	}
 }
 
 .texlyre-milkdown hr {
