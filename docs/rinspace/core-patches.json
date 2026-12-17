@@ -3,6 +3,15 @@
   "upstreamCommit": "d10e020a7c6452c83dedebf943615dcecfe65919",
   "patches": [
     {
+      "id": "workspace-project-excerpt",
+      "files": ["src/components/project/WorkspaceProjectList.tsx", "src/styles/components/project.css"],
+      "purpose": "Show optional workspace descriptions in at most two lines with a full text tooltip. Keep repository labels in the metadata row and wrap workspace cards and list actions to fit narrow panels.",
+      "tests": ["tests/components/RinspaceProjectManagement.test.tsx", "tests/unit/workspace/RinspaceProjectCatalog.test.ts", "tests/components/RinspaceProjectHomeSidebar.test.tsx"],
+      "upstreamIssue": null,
+      "removalCondition": "Upstream workspace cards support optional, bounded previews without duplicating repository labels.",
+      "integrationStatus": "Local candidate, pending release acceptance."
+    },
+    {
       "id": "generic-editor-tab-actions",
       "files": ["src/components/agent/AgentPanelHost.tsx", "src/components/auxiliary/AuxiliaryPanelPortal.tsx", "src/components/auxiliary/AuxiliaryPanelToggle.tsx", "src/components/editor/EditorTabs.tsx", "src/contexts/AuxiliarySidebarState.ts", "src/plugins/PluginInterface.ts", "src/styles/components/editor-tabs.css"],
       "purpose": "Let an agent opt into a labeled primary action beside the trailing workspace toolbar while preserving the default icon toggle and accessible panel name.",

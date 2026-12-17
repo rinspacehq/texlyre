@@ -20,12 +20,19 @@ test('uses the native project-panel hierarchy for filters and recent projects', 
 		id: '41', name: 'Recent article', description: 'Native card', repositoryLabel: 'a/41', contentType: 'article',
 		tags: ['Math'], defaultRef: 'main', updatedAt: Date.now(), private: true, access: 'owner',
 		openIntent: { mode: 'managed', owner: 'a', repository: '41', ref: 'main' },
+	}, {
+		id: '42', name: 'Empty book', description: '', repositoryLabel: 'b/42', contentType: 'book',
+		defaultRef: 'main', updatedAt: Date.now(), private: true, access: 'collaborator',
+		openIntent: { mode: 'managed', owner: 'b', repository: '42', ref: 'main' },
 	}]);
 	const { container } = render(<RinspaceProjectHomeSidebar searchQuery='' onSearch={jest.fn()} onCreate={jest.fn()} onRefresh={jest.fn()} onOpenProject={onOpenProject} />);
 	expect(container.querySelector('[data-role="project-panel"]')).toBeInTheDocument();
 	expect(screen.getByRole('heading', { name: 'Projects' })).toBeInTheDocument();
 	expect(screen.getByRole('option', { name: 'Math' })).toBeInTheDocument();
 	expect(screen.getByRole('option', { name: 'article' })).toBeInTheDocument();
-	fireEvent.click(screen.getByRole('button', { name: /Recent article/ }));
+	const recent = screen.getByRole('button', { name: /Recent article/ });
+	expect(recent).toHaveAttribute('title', 'Native card');
+	expect(screen.getByRole('button', { name: /Empty book/ })).not.toHaveAttribute('title');
+	fireEvent.click(recent);
 	await waitFor(() => expect(onOpenProject).toHaveBeenCalledWith(expect.objectContaining({ id: '41' })));
 });

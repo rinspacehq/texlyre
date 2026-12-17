@@ -426,6 +426,52 @@
 	margin-top: 0;
 }
 
+[data-role="workspace-projects"] > .ui-card[data-role="project"] {
+	display: flex;
+	gap: var(--space-sm) var(--space-md);
+}
+
+[data-role="workspace-projects"] > .ui-card[data-role="project"] > :is(.ui-toolbar, p, .ui-toolbar-actions) {
+	margin: 0;
+}
+
+[data-role="workspace-projects"] .project-card-description {
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	overflow: hidden;
+	overflow-wrap: anywhere;
+}
+
+.projects-grid[data-role="workspace-projects"] {
+	grid-template-columns: repeat(
+		auto-fill,
+		minmax(min(100%, var(--ui-project-grid-card-min-width, 400px)), 1fr)
+	);
+}
+
+.projects-grid[data-role="workspace-projects"] > .ui-card {
+	flex-direction: column;
+}
+
+.projects-grid[data-role="workspace-projects"] [data-role="project-meta"] {
+	margin-top: auto;
+}
+
+/* Keep the excerpt separate from the dates and actions as the list narrows. */
+.ui-list[data-role="workspace-projects"] > .ui-card {
+	flex-wrap: wrap;
+	align-items: center;
+}
+
+.ui-list[data-role="workspace-projects"] :is(.ui-toolbar, .project-card-description) {
+	flex-basis: 100%;
+}
+
+.ui-list[data-role="workspace-projects"] > .ui-card [data-role="project-actions"] {
+	margin-left: auto;
+}
+
 .selection-checkbox {
 	position: absolute;
 	top: var(--space-sm);

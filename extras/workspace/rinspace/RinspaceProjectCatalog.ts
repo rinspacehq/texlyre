@@ -158,10 +158,16 @@ export function catalogProject(
 		!Array.isArray(management.tags) || management.tags.length > 24 ||
 		management.tags.some((tag) => !/^[1-9][0-9]{0,18}$/.test(tag.id) || !tag.displayName?.trim())
 	)) return null;
+	// A missing Publish excerpt must stay empty, including for collaborators.
+	// Unclassified repositories may still carry the provisioning message.
+	const excerpt = management?.excerpt?.trim() || '';
+	const isWork = Boolean(management) || contentType === 'article' || contentType === 'book';
+	const description = repository.description?.trim() || '';
+	const provisioned = description.startsWith('Managed by Rin Control Plane; canonical identity ');
 	return {
 		id: String(repository.id),
 		name: management?.untitled ? management.contentId : repository.rinspaceTitle?.trim() || repository.fullName,
-		description: repository.description?.trim() || '',
+		description: isWork || provisioned ? excerpt : description,
 		repositoryLabel: repository.fullName,
 		contentType,
 		defaultRef,
@@ -186,7 +192,7 @@ export function catalogProject(
 			...(/^[a-f0-9]{40}$/.test(management.manifestCommit || '') ? { manifestCommit: management.manifestCommit } : {}),
 			...(management.untitled ? { untitled: true } : {}),
 			slug: management.slug.trim(),
-			excerpt: management.excerpt?.trim() || '',
+			excerpt,
 			coverUrl: management.coverUrl?.trim() || '',
 			sourceFormat: management.sourceFormat,
 			sourceVisibility: management.sourceVisibility,
