@@ -1,8 +1,7 @@
 // src/components/common/PluginToolbar.tsx
 import type React from 'react';
 import {
-	useCallback,
-	useEffect,
+	useMemo,
 	useLayoutEffect,
 	useRef,
 	useState,
@@ -10,6 +9,7 @@ import {
 import { renderToString } from 'react-dom/server';
 
 import { t } from '@/i18n';
+import { hiddenToolbarItems } from './toolbarFit';
 import { useWheelScroll } from '../../hooks/useWheelScroll';
 import { MoreHorizontalIcon } from './Icons';
 import PositionedDropdown from './PositionedDropdown';
@@ -30,13 +30,10 @@ interface PluginToolbarProps {
 	onRun: (key: string) => void;
 	disabled?: boolean;
 	protectedTailGroups?: number;
+	priorityKeys?: readonly string[];
 }
 
 const OVERFLOW_KEY = 'toolbar-overflow';
-const DEFAULT_ITEM_WIDTH = 32;
-const DEFAULT_SPLIT_WIDTH = 8;
-const FIT_PADDING = 150;
-
 const groupKey = (items: ToolbarButton[]): string =>
 	items.map((item) => item.key).join('-') || 'empty';
 
@@ -73,125 +70,52 @@ const PluginToolbar: React.FC<PluginToolbarProps> = ({
 	onRun,
 	disabled,
 	protectedTailGroups = 0,
+	priorityKeys,
 }) => {
 	const toolbarRef = useRef<HTMLDivElement>(null);
 	const setToolbarRef = useWheelScroll(toolbarRef);
 	const overflowButtonRef = useRef<HTMLButtonElement>(null);
-	const isBaselineRef = useRef(true);
-	const widthCacheRef = useRef<{
-		byKey: Map<string, number>;
-		split: number;
-		overflow: number;
-	} | null>(null);
-
-	const [collapsedIdx, setCollapsedIdx] = useState<Set<number>>(new Set());
+	const [hidden, setHidden] = useState<Set<string>>(new Set());
 	const [overflowOpen, setOverflowOpen] = useState(false);
+	const overflowIcon = useMemo(() => renderToString(<MoreHorizontalIcon />), []);
+	const { groups, tail } = useMemo(() => splitGroups(items), [items]);
 
-	const overflowIcon = renderToString(<MoreHorizontalIcon />);
-
-	const measure = useCallback(() => {
+	useLayoutEffect(() => {
 		const el = toolbarRef.current;
 		if (!el) return;
-
-		const available = el.clientWidth;
-		if (available <= 0) return;
-
-		if (isBaselineRef.current) {
-			const byKey = new Map<string, number>();
-			el.querySelectorAll<HTMLElement>('[data-item]').forEach((node) => {
-				if (node.dataset.item) byKey.set(node.dataset.item, node.offsetWidth);
-			});
-			widthCacheRef.current = {
-				byKey,
-				split:
-					el.querySelector<HTMLElement>('.ui-toolbar-separator')?.offsetWidth ??
-					DEFAULT_SPLIT_WIDTH,
-				overflow: byKey.get(OVERFLOW_KEY) ?? DEFAULT_ITEM_WIDTH,
-			};
-		}
-
-		const cache = widthCacheRef.current;
-		if (!cache) return;
-
-		const { groups, tail } = splitGroups(items);
-		const { byKey, split: splitWidth, overflow: overflowWidth } = cache;
-		const widthOf = (key: string) => byKey.get(key) ?? DEFAULT_ITEM_WIDTH;
-
-		const groupWidths = groups.map((group) =>
-			group.reduce((sum, item) => sum + widthOf(item.key), 0),
-		);
-		const tailWidth = tail.reduce(
-			(sum, entry) =>
-				'type' in entry
-					? sum + (entry.type === 'split' ? splitWidth : 0)
-					: sum + widthOf(entry.key),
-			0,
-		);
-
-		let total =
-			groupWidths.reduce((a, b) => a + b, 0) +
-			Math.max(0, groups.length - 1) * splitWidth +
-			tailWidth;
-		const fitLimit = available - overflowWidth - FIT_PADDING;
-
-		const protectedCount = Math.min(protectedTailGroups, groups.length);
-		const nextCollapsed = new Set<number>();
-
-		const collapseAt = (idx: number) => {
-			total -= groupWidths[idx];
-			total += nextCollapsed.size === 0 ? overflowWidth : -splitWidth;
-			nextCollapsed.add(idx);
+		const measure = () => {
+			const button = el.querySelector<HTMLElement>('[data-item]');
+			if (!button || el.clientWidth <= 0) return;
+			const style = getComputedStyle(el);
+			const split = el.querySelector<HTMLElement>('.ui-toolbar-separator');
+			const splitStyle = split && getComputedStyle(split);
+			const px = (value: string) => parseFloat(value) || 0;
+			const next = hiddenToolbarItems(groups, tail, {
+				available: el.clientWidth - px(style.paddingLeft) - px(style.paddingRight),
+				button: button.getBoundingClientRect().width,
+				separator: split && splitStyle
+					? split.getBoundingClientRect().width + px(splitStyle.marginLeft) + px(splitStyle.marginRight)
+					: 0,
+				gap: px(style.columnGap),
+			}, priorityKeys, protectedTailGroups);
+			setHidden(previous => previous.size === next.size &&
+				[...previous].every(key => next.has(key)) ? previous : next);
+			if (!next.size) setOverflowOpen(false);
 		};
 
-		if (protectedCount > 0 && total > fitLimit) {
-			for (let i = groups.length - protectedCount - 1; i >= 0; i--) {
-				collapseAt(i);
-			}
-		}
-
-		let next = nextCollapsed.size === 0 ? groups.length - 1 : -1;
-		while (total > fitLimit && nextCollapsed.size < groups.length) {
-			while (next >= 0 && nextCollapsed.has(next)) next--;
-			if (next < 0) break;
-			collapseAt(next);
-			next--;
-		}
-
-		isBaselineRef.current = nextCollapsed.size === 0;
-
-		setCollapsedIdx((prev) =>
-			prev.size === nextCollapsed.size &&
-			[...prev].every((idx) => nextCollapsed.has(idx))
-				? prev
-				: nextCollapsed,
-		);
-	}, [items, protectedTailGroups]);
-
-	/* biome-ignore lint/correctness/useExhaustiveDependencies: items is a reset trigger, not read in body. */
-	useLayoutEffect(() => {
-		widthCacheRef.current = null;
-		isBaselineRef.current = true;
-		setCollapsedIdx(new Set());
-	}, [items]);
-
-	useEffect(() => {
-		const el = toolbarRef.current;
-		if (!el) return;
-
-		const observer = new ResizeObserver(() => measure());
+		const observer = new ResizeObserver(measure);
 		observer.observe(el);
+		// A density change can resize the controls without resizing the pane.
+		const lastButton = el.querySelector<HTMLElement>(':scope > button:last-of-type');
+		if (lastButton) observer.observe(lastButton);
 		measure();
-
 		return () => observer.disconnect();
-	}, [measure]);
+	}, [groups, tail, priorityKeys, protectedTailGroups]);
 
-	const { groups, tail } = splitGroups(items);
-	const collapsedGroups: ToolbarButton[][] = [];
-	const visibleGroups: ToolbarButton[][] = [];
-
-	groups.forEach((group, idx) => {
-		(collapsedIdx.has(idx) ? collapsedGroups : visibleGroups).push(group);
-	});
+	const collapsedGroups = groups.map(group => group.filter(item => hidden.has(item.key)))
+		.filter(group => group.length);
+	const visibleGroups = groups.map(group => group.filter(item => !hidden.has(item.key)))
+		.filter(group => group.length);
 
 	const renderButton = (
 		item: ToolbarButton,
@@ -207,6 +131,8 @@ const PluginToolbar: React.FC<PluginToolbarProps> = ({
 			data-variant='subtle'
 			data-item={item.key}
 			title={item.label}
+			aria-label={item.label}
+			aria-expanded={item.key === OVERFLOW_KEY ? overflowOpen : undefined}
 			disabled={disabled}
 			onMouseDown={(event) => event.preventDefault()}
 			onClick={onClick}

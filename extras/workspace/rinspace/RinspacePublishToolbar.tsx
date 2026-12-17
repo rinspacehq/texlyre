@@ -285,10 +285,9 @@ function RinspacePublishControls({ projectId, runtime }: Props) {
 	return <>
 		{projectId && runtime.getCurrentContext()?.identity.actorId && <RinspaceLegacyDraftRecovery key={`${projectId}:${runtime.getCurrentContext()!.identity.actorId}`}
 			actorId={runtime.getCurrentContext()!.identity.actorId} projectId={projectId} project={project} />}
-		<button type='button' className='button primary' aria-haspopup='dialog' aria-expanded={open}
-			style={{ minHeight: 28, padding: '0 0.65rem', gap: '0.35rem', fontWeight: 600, whiteSpace: 'nowrap' }}
+		<button type='button' className='button primary editor-tab-action' aria-haspopup='dialog' aria-expanded={open}
 			title={notice || t('Publish')} onClick={() => setOpen(true)}>
-			<svg width='15' height='15' viewBox='0 0 24 24' fill='none' stroke='currentColor'
+			<svg width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='currentColor'
 				strokeWidth='2' strokeLinecap='round' strokeLinejoin='round' aria-hidden='true'>
 				{busy || pending || synchronizing
 					? <path d='M4 12h.5M12 12h.5M20 12h.5' strokeWidth='4' />

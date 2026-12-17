@@ -1,0 +1,139 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+.rinspace-tag-picker {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 8px;
+	color: var(--text-color);
+	font-size: max(14px, var(--font-size-ui));
+}
+
+.rinspace-tag-picker .tag-picker-heading,
+.rinspace-tag-picker .tag-picker-selected {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.rinspace-tag-picker .tag-picker-heading {
+	justify-content: space-between;
+}
+
+.rinspace-tag-picker label {
+	margin: 0;
+	font-size: inherit;
+	font-weight: 600;
+}
+
+.rinspace-tag-picker .tag-picker-heading span,
+.rinspace-tag-picker .tag-picker-hint,
+.rinspace-tag-picker .tag-picker-results small {
+	color: color-mix(in srgb, var(--text-color) 80%, var(--pico-background));
+	font-size: 13px;
+}
+
+.rinspace-tag-picker .tag-picker-hint:empty {
+	display: none;
+}
+
+.rinspace-tag-picker input.ui-field-control {
+	--compact-control-height: 36px;
+	--compact-font-small: max(14px, var(--font-size-ui));
+	min-height: 36px;
+	font-size: inherit;
+}
+
+.rinspace-tag-picker button[type="button"] {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin: 0;
+	padding: 6px 10px;
+	height: auto;
+	max-width: 100%;
+	font: inherit;
+	text-align: start;
+	line-height: 1.4;
+	white-space: normal;
+	box-shadow: none;
+	color: inherit;
+}
+
+.rinspace-tag-picker button span:first-child {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.rinspace-tag-picker .tag-picker-selected button {
+	border: 1px solid color-mix(in srgb, var(--pico-primary) 35%, var(--accent-border));
+	border-radius: var(--radius-sm);
+	background: color-mix(in srgb, var(--pico-primary) 10%, var(--pico-background));
+}
+
+.rinspace-tag-picker .tag-picker-selected svg {
+	flex: none;
+	width: 14px;
+	height: 14px;
+}
+
+.rinspace-tag-picker .tag-picker-results {
+	border: 1px solid var(--accent-border);
+	border-radius: var(--radius-sm);
+	background: var(--pico-background);
+	overflow-y: auto;
+	max-height: min(224px, 34dvh);
+	overscroll-behavior: contain;
+}
+
+.rinspace-tag-picker .tag-picker-results button {
+	width: 100%;
+	min-height: 40px;
+	justify-content: space-between;
+	border: none;
+	border-radius: 0;
+	background: transparent;
+}
+
+.rinspace-tag-picker .tag-picker-results button + button {
+	border-top: 1px solid var(--accent-border);
+}
+
+.rinspace-tag-picker .tag-picker-results small {
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	overflow: hidden;
+}
+
+.rinspace-tag-picker .tag-picker-results button span:last-child {
+	flex: none;
+	color: var(--pico-primary);
+	font-weight: 600;
+}
+
+.rinspace-tag-picker button[type="button"]:is(:hover:not(:disabled), [aria-pressed="true"]) {
+	background: color-mix(in srgb, var(--pico-primary) 12%, var(--pico-background));
+}
+
+.rinspace-tag-picker button:focus-visible {
+	outline: 2px solid var(--pico-primary);
+	outline-offset: -2px;
+}
+
+@media (pointer: coarse), (max-width: 759px) {
+	.rinspace-tag-picker input.ui-field-control {
+		--compact-control-height: 44px;
+		--compact-font-small: 16px;
+		font-size: 16px;
+		min-height: 44px;
+	}
+
+	.rinspace-tag-picker .tag-picker-results button {
+		font-size: 15px;
+		min-height: 44px;
+	}
+
+	.rinspace-tag-picker .tag-picker-selected button {
+		min-height: 36px;
+	}
+}

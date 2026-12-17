@@ -11,6 +11,7 @@ import PluginToolbar, {
 import { milkdownToolbarItems } from './milkdownItems';
 import { isToolbarButton } from './types';
 import { createNamedLogger } from '@/logging';
+const VISUAL_PRIORITY = ['bold', 'italic', 'h2', 'h3', 'bullet', 'link'];
 const moduleLog = createNamedLogger('MilkdownToolbar');
 
 interface MilkdownToolbarProps {
@@ -62,7 +63,7 @@ const MilkdownToolbar: React.FC<MilkdownToolbarProps> = ({
 		}
 	};
 
-	return <PluginToolbar items={entries} onRun={run} disabled={loading && !hostEditor} />;
+	return <PluginToolbar items={entries} priorityKeys={VISUAL_PRIORITY} onRun={run} disabled={loading && !hostEditor} />;
 };
 
 export default MilkdownToolbar;

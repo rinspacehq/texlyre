@@ -1,7 +1,13 @@
 import type React from 'react';
 import { createContext } from 'react';
 
+export interface PanelToolbarAction {
+	label: string;
+	icon: React.ComponentType;
+}
+
 export interface AuxiliaryPanelRegistration {
+	toolbarAction?: PanelToolbarAction;
 	id: string;
 	label: string;
 	icon: React.ComponentType;

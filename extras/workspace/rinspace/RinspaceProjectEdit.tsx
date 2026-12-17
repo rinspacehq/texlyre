@@ -1,15 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type React from 'react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { t } from '@/i18n';
-import { CloseIcon } from '@/components/common/Icons';
+import RinspaceTagPicker from './RinspaceTagPicker';
 import type { WorkspaceCatalogProject } from '@/workspace/contracts';
 
 import RinspaceCoverField from './RinspaceCoverField';
 import { loadRinspaceSession } from './RinspaceSession';
 import {
-	searchBindableTags,
 	updateProject,
 	type BindableTag,
 	type ProjectKind,
@@ -61,8 +60,6 @@ const RinspaceProjectEdit: React.FC<Props> = ({
 				parentTagIds: [],
 			})) || [],
 	);
-	const [query, setQuery] = useState('');
-	const [matches, setMatches] = useState<BindableTag[]>([]);
 	const [busy, setBusy] = useState(false);
 	const saving = useRef(false);
 	const blocked = busy || disabled;
@@ -86,35 +83,6 @@ const RinspaceProjectEdit: React.FC<Props> = ({
 			});
 		return () => controller.abort();
 	}, []);
-	useEffect(() => {
-		if (!actorId || query.trim().length < 2) return;
-		const controller = new AbortController();
-		const timer = window.setTimeout(
-			() =>
-				void searchBindableTags(query.trim(), controller.signal, actorId)
-					.then(setMatches)
-					.catch((cause: unknown) => {
-						if (!controller.signal.aborted)
-							setError(
-								cause instanceof Error
-									? cause.message
-									: t('Tag search unavailable'),
-							);
-					}),
-			250,
-		);
-		return () => {
-			window.clearTimeout(timer);
-			controller.abort();
-		};
-	}, [actorId, query]);
-	const availableMatches = useMemo(
-		() =>
-			matches.filter(
-				(match) => !selectedTags.some((tag) => tag.id === match.id),
-			),
-		[matches, selectedTags],
-	);
 	if (!management)
 		return (
 			<p className='ui-message' data-tone='error'>
@@ -248,71 +216,12 @@ const RinspaceProjectEdit: React.FC<Props> = ({
 					onBusyChange={setBusy}
 				/>
 			</div>
-			<div className='ui-stack' data-gap='sm'>
-				<label className='ui-field'>
-					<span className='ui-field-label'>{t('Tags')}</span>
-					<input
-						className='ui-field-control'
-						type='search'
-						value={query}
-						disabled={blocked}
-						placeholder={t('Search existing tags...')}
-						onChange={(event) => {
-							setQuery(event.target.value);
-							setMatches([]);
-						}}
-					/>
-				</label>
-				{availableMatches.length > 0 && (
-					<div className='ui-list' data-gap='xs' data-scroll='short'>
-						{availableMatches.map((tag) => (
-							<div
-								key={tag.id}
-								className='ui-list-item'
-								data-align='center'
-								data-justify='between'
-								data-gap='sm'
-								data-padding='sm'
-							>
-								<span className='ui-list-content' data-grow='true'>
-									<strong>{tag.displayName}</strong>
-									<span className='ui-meta'>{tag.usageScope}</span>
-								</span>
-								<button
-									type='button'
-									className='button secondary'
-									disabled={blocked || selectedTags.length >= 6}
-									onClick={() => {
-										setSelectedTags((current) => [...current, tag]);
-										setQuery('');
-									}}
-								>
-									{t('Add')}
-								</button>
-							</div>
-						))}
-					</div>
-				)}
-				<div className='ui-tags'>
-					{selectedTags.map((tag) => (
-						<button
-							type='button'
-							key={tag.id}
-							className='ui-badge'
-							disabled={blocked}
-							data-variant='tag'
-							onClick={() =>
-								setSelectedTags((current) =>
-									current.filter((item) => item.id !== tag.id),
-								)
-							}
-						>
-							<span>{tag.displayName}</span>
-							<CloseIcon />
-						</button>
-					))}
-				</div>
-			</div>
+			<RinspaceTagPicker
+				actorId={actorId}
+				disabled={blocked}
+				value={selectedTags}
+				onChange={setSelectedTags}
+			/>
 			<div className='ui-actions' data-variant='modal'>
 				<button
 					type='button'

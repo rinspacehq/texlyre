@@ -3,6 +3,24 @@
   "upstreamCommit": "d10e020a7c6452c83dedebf943615dcecfe65919",
   "patches": [
     {
+      "id": "generic-editor-tab-actions",
+      "files": ["src/components/agent/AgentPanelHost.tsx", "src/components/auxiliary/AuxiliaryPanelPortal.tsx", "src/components/auxiliary/AuxiliaryPanelToggle.tsx", "src/components/editor/EditorTabs.tsx", "src/contexts/AuxiliarySidebarState.ts", "src/plugins/PluginInterface.ts", "src/styles/components/editor-tabs.css"],
+      "purpose": "Let an agent opt into a labeled primary action beside the trailing workspace toolbar while preserving the default icon toggle and accessible panel name.",
+      "tests": ["tests/components/EditorTabsDurability.test.tsx", "tests/components/AuxiliarySidebar.test.tsx", "tests/components/RinspacePublishToolbar.test.tsx"],
+      "upstreamIssue": null,
+      "removalCondition": "Upstream supports an agent-defined labeled action alongside the final workspace toolbar.",
+      "integrationStatus": "Local component and responsive browser checks. Release acceptance pending."
+    },
+    {
+      "id": "generic-toolbar-fit",
+      "files": ["src/components/common/PluginToolbar.tsx", "src/components/common/toolbarFit.ts"],
+      "purpose": "Measure controls, separators, gaps and fixed actions in the available pane. Allow a plugin to prioritize commands when collapsing groups without changing command order.",
+      "tests": ["tests/components/PluginToolbarFit.test.ts", "tests/components/MilkdownFileSwitch.test.tsx"],
+      "upstreamIssue": null,
+      "removalCondition": "Upstream measures the toolbar by its actual occupied width and exposes command priorities for narrow panes.",
+      "integrationStatus": "Local fitting and responsive browser checks. Release acceptance pending."
+    },
+    {
       "id": "git-fast-forward-worktree",
       "files": ["src/services/GitService.ts", "src/services/GitSyncService.ts"],
       "purpose": "Check out the index and worktree after isomorphic-git's ref-only fast-forward, before recording the new worktree base. Keep ordinary non-forced checkout and existing dirty-file guards so a subsequent save cannot reverse an accepted remote presentation and concurrent input survives. Honor a cancelled fetch before touching project worktree state after remote inspection.",

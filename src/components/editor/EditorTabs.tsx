@@ -507,8 +507,6 @@ const EditorTabs: React.FC<EditorTabsProps> = ({ onTabSwitch, projectId }) => {
 					<ChevronRightIcon />
 				</button>
 
-				{HostToolbar && <HostToolbar projectId={projectId} />}
-				<AuxiliaryPanelToggle panelId='agent' />
 				<button
 					type='button'
 					className={`ui-icon-button ${headerVisible ? 'active' : ''}`}
@@ -519,6 +517,8 @@ const EditorTabs: React.FC<EditorTabsProps> = ({ onTabSwitch, projectId }) => {
 				>
 					<HeaderShowIcon />
 				</button>
+				<AuxiliaryPanelToggle panelId='agent' />
+				{HostToolbar && <HostToolbar projectId={projectId} />}
 			</div>
 
 			{contextMenu.isVisible && (

@@ -1,12 +1,17 @@
 // extras/viewers/milkdown/MilkdownTextPane.tsx
 import type React from 'react';
-import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import type { EditorView } from '@codemirror/view';
 
 import PluginToolbar, {
 	type ToolbarEntry,
 } from '@/components/common/PluginToolbar';
 import { useEditorView } from '@/hooks/editor/useEditorView';
+
+const SOURCE_PRIORITY = [
+	'markdown-bold', 'markdown-italic', 'markdown-heading2',
+	'markdown-heading3', 'markdown-bullet-list', 'markdown-link',
+];
 
 const EMPTY_TOOLBAR_ITEMS: ToolbarEntry[] = [];
 
@@ -24,6 +29,7 @@ interface MilkdownTextPaneProps {
 	updateComments?: (content: string) => void;
 	registerView?: (getContent: () => string | undefined) => void;
 	showToolbar?: boolean;
+	restrictHeadings?: boolean;
 }
 
 const MilkdownTextPane: React.FC<MilkdownTextPaneProps> = ({
@@ -38,6 +44,7 @@ const MilkdownTextPane: React.FC<MilkdownTextPaneProps> = ({
 	updateComments,
 	registerView,
 	showToolbar = true,
+	restrictHeadings = false,
 }) => {
 	const editorRef = useRef<HTMLDivElement>(null);
 
@@ -65,6 +72,10 @@ const MilkdownTextPane: React.FC<MilkdownTextPaneProps> = ({
 		() => toolbarController?.getItems() ?? EMPTY_TOOLBAR_ITEMS,
 	);
 
+	const entries = useMemo(() => restrictHeadings
+		? toolbarItems.filter(item => 'type' in item || item.key !== 'markdown-heading1')
+		: toolbarItems, [toolbarItems, restrictHeadings]);
+
 	useEffect(() => {
 		registerView?.(
 			() => (viewRef.current as EditorView | null)?.state.doc.toString(),
@@ -76,7 +87,8 @@ const MilkdownTextPane: React.FC<MilkdownTextPaneProps> = ({
 		<div className='editor-wrapper' style={{ flex: 1, position: 'relative' }}>
 			{showToolbar && toolbarController && (
 				<PluginToolbar
-					items={toolbarItems}
+					items={entries}
+					priorityKeys={SOURCE_PRIORITY}
 					onRun={(key) => toolbarController.run(key)}
 				/>
 			)}

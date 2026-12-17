@@ -55,7 +55,7 @@ test('a successful draft save leaves the form usable, including after closing an
   render(<RinspacePublishToolbar projectId='workspace' runtime={runtime} />);
   const trigger = await screen.findByRole('button', { name: 'Publish', exact: true });
   expect(trigger).toHaveTextContent('Publish');
-  expect(trigger).toHaveClass('primary');
+  expect(trigger).toHaveClass('primary', 'editor-tab-action');
   expect(trigger).toHaveAttribute('aria-haspopup', 'dialog');
   expect(trigger).toHaveAttribute('aria-expanded', 'false');
   fireEvent.click(trigger);

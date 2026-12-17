@@ -529,6 +529,7 @@ const MilkdownDocumentViewer: React.FC<ViewerProps> = ({
 					</div>
 				) : (
 					<MilkdownTextPane
+						restrictHeadings={Boolean(titledDocument)}
 						key={`text-${fileId ?? fileName}`}
 						docUrl={projectId || ''}
 						documentId={`${fileName}-markdown-editor`}
