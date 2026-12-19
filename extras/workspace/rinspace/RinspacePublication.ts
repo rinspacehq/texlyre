@@ -170,3 +170,22 @@ export async function publishManagedProject(options: {
 		throw new PublicationUnconfirmedError(error);
 	}
 }
+
+// A lost reply may follow an atomic manifest + template title update. Match
+// the provisioner's escaped command and require every other byte to agree.
+export function isTemplateBookTitleChange(before: unknown, after: unknown, previous: string, title: string): boolean {
+	if (typeof before !== 'string' || typeof after !== 'string' || !title.trim() || /[\r\n]/.test(title)) return false;
+	const escapes: Record<string, string> = {
+		'\\': '\\textbackslash{}', '~': '\\textasciitilde{}', '^': '\\textasciicircum{}',
+	};
+	const command = (value: string) => '\\title{' +
+		value.trim().replace(/[\\{}&%$#_~^]/g, char => escapes[char] ?? '\\' + char) + '} % rinspace:book-title';
+	if (before.split('\\title{').length !== 2) return false;
+	for (const line of before.split('\n')) {
+		if (line.includes('\\begin{document}')) break;
+		const text = line.trim();
+		if (text === '\\title{Untitled Book}' || text === command(previous))
+			return before.replace(text, () => command(title)) === after;
+	}
+	return false;
+}

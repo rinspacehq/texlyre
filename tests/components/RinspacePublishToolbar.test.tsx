@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { isTemplateBookTitleChange } from '@extras/workspace/rinspace/RinspacePublication';
 import type { ComponentProps } from 'react';
 import type RinspaceProjectEdit from '@extras/workspace/rinspace/RinspaceProjectEdit';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -309,14 +310,15 @@ test.each(['dirty', 'committed'])('protects %s Git metadata before auto-committi
 test.each([
   ['publication.pdf_preparing', 'Preparing and verifying the PDF...'],
   ['publication.pdf_retrying', 'PDF compiler temporarily unavailable. Retrying automatically. No need to publish again.'],
-  ['publication.pdf_failed', 'PDF generation failed. Your manuscript is saved. Check the source and publish again.'],
+  ['publication.pdf_failed', 'PDF generation failed. Your manuscript is saved. Try publishing again.'],
+  ['publication.pdf_unavailable', 'PDF compiler temporarily unavailable. Your manuscript is saved. Try publishing again later.'],
 ])('shows %s only for the current publication and avoids requesting an unavailable PDF', async (code, message) => {
   const reads: string[] = [];
   global.fetch = jest.fn(async (url) => {
     const path = String(url);
     reads.push(path);
     return { ok: true, status: 200, json: async () => path.includes('/projects/') ? { project: {}, ref: 'main' } : {
-      state: 'activating', author: { sourceCommit: pending, diagnostics: [{ source: 'publication', code }] },
+      state: code === 'publication.pdf_unavailable' ? 'failed' : 'activating', author: { sourceCommit: pending, diagnostics: [{ source: 'publication', code }] },
     } };
   }) as never;
   render(<RinspacePublishToolbar projectId='workspace' runtime={runtime} />);
@@ -325,7 +327,7 @@ test.each([
   await screen.findByText(message);
   expect(screen.queryByText('Published', { exact: true })).not.toBeInTheDocument();
   expect(reads.some(path => path.endsWith('/pdf'))).toBe(false);
-  if (code === 'publication.pdf_failed') {
+  if (code === 'publication.pdf_failed' || code === 'publication.pdf_unavailable') {
     expect(await screen.findByRole('button', { name: 'Publish manuscript' })).toBeInTheDocument();
   }
 });
@@ -352,4 +354,14 @@ test('a compiler retry remains visible after reopening and completes only after 
   expect(screen.queryByRole('button', { name: 'Publish manuscript' })).not.toBeInTheDocument();
   ready = true;
   await screen.findByText('Published', {}, { timeout: 5000 });
+});
+
+test('a lost reply can only reconcile the exact managed book title change', () => {
+  const before = '\\title{Untitled Book}\r\n\\begin{document}\r\nText';
+  const after = '\\title{A\\&B} % rinspace:book-title\r\n\\begin{document}\r\nText';
+  expect(isTemplateBookTitleChange(before, after, '', 'A&B')).toBe(true);
+  expect(isTemplateBookTitleChange(after, after.replace('A\\&B', 'New'), 'A&B', 'New')).toBe(true);
+  expect(isTemplateBookTitleChange(before, after + 'edit', '', 'A&B')).toBe(false);
+  expect(isTemplateBookTitleChange(before, after, '', 'Other')).toBe(false);
+  expect(isTemplateBookTitleChange(before.replace('Untitled Book', 'Author'), after, 'Author', 'A&B')).toBe(false);
 });
