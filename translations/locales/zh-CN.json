@@ -1,4 +1,6 @@
 {
+  "Gitea accepted commit {hash}. Publication is processed separately.": "提交 {{hash}} 已推送到 Gitea。发布进度请在发布面板查看。",
+  "PDF compiler temporarily unavailable. Your manuscript is saved. Try publishing again later.": "PDF 编译服务暂时不可用，原稿已保存。请稍后重新发布。",
   "You can close this panel; publication will continue.": "可以关闭此面板，发布会在后台继续。",
   "Publication result is not confirmed. Your manuscript is saved. Check its status before submitting again.": "暂未确认发布结果，文稿已保存。请先检查状态，不必重复提交。",
   "Saving manuscript...": "正在保存文稿…",
@@ -7,7 +9,7 @@
   "Waiting for typesetting...": "正在等待排版…",
   "Checking publication...": "正在检查发布内容…",
   "Generating document and PDF...": "正在生成正文与 PDF…",
-  "PDF generation failed. Your manuscript is saved. Check the source and publish again.": "PDF 生成失败，原稿已保存。请检查源码后重新发布。",
+  "PDF generation failed. Your manuscript is saved. Try publishing again.": "PDF 生成失败，原稿已保存。请重新发布。",
   "PDF compiler temporarily unavailable. Retrying automatically. No need to publish again.": "PDF 编译器暂时不可用，正在自动重试，无需重复发布。",
   "Preparing and verifying the PDF...": "正在生成并校验 PDF…",
   "Activating publication...": "正在更新已发布版本…",

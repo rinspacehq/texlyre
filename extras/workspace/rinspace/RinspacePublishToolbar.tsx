@@ -13,7 +13,7 @@ import type { WorkspaceCatalogProject } from '@/workspace/contracts';
 import type { RinspaceManagedWorkspaceRuntime } from './RinspaceManagedWorkspace';
 import { catalogProject, type ProjectWire } from './RinspaceProjectCatalog';
 import { loadRinspaceSession, type RinspaceNativeSession } from './RinspaceSession';
-import { publicationRead, publicationIsActive, publicationMatchesIntent, publishManagedProject, PublicationUnconfirmedError, type PublicationProgress } from './RinspacePublication';
+import { isTemplateBookTitleChange, publicationRead, publicationIsActive, publicationMatchesIntent, publishManagedProject, PublicationUnconfirmedError, type PublicationProgress } from './RinspacePublication';
 import RinspaceProjectEdit from './RinspaceProjectEdit';
 import type { ProjectManagementResult } from './RinspaceProjectCreation';
 import type { ProjectManagementIntent } from './RinspaceProjectCreation';
@@ -152,7 +152,10 @@ function RinspacePublishControls({ projectId, runtime }: Props) {
 					assertCurrent();
 					if (fetched.remoteOid !== commit || !input.sourceCommit) return false;
 					const comparison = await gitService.compare(projectId!, input.sourceCommit, commit);
-					return comparison.files.every(file => file.path === 'rinspace.yaml');
+					return comparison.files.every(file => file.path === 'rinspace.yaml' ||
+						(project.contentType === 'book' && project.management?.sourceFormat === 'latex' &&
+							file.path === 'main.tex' && file.type === 'modified' &&
+							isTemplateBookTitleChange(file.leftContent, file.rightContent, project.name, input.title)));
 				} finally { await gitSyncService.discardFetched(projectId!, fetched.temporaryBranch); }
 			},
 		}); } catch (cause) {
@@ -243,12 +246,14 @@ function RinspacePublishControls({ projectId, runtime }: Props) {
 						if (value.state === 'queued') setNotice(t('Waiting for typesetting...'));
 						else if (value.state === 'validating' || value.state === 'awaiting_event') setNotice(t('Checking publication...'));
 						else if (value.state === 'running') setNotice(t('Generating document and PDF...'));
-						else if (value.state === 'activating') {
+						else if (value.state === 'activating' || value.state === 'failed') {
 							const diagnostics = value.author?.diagnostics;
 							const pdf = Array.isArray(diagnostics) ? diagnostics.find(item =>
 								item?.source === 'publication' && item.code?.startsWith('publication.pdf_'))?.code : undefined;
-							if (pdf === 'publication.pdf_failed') {
-								setNotice(t('PDF generation failed. Your manuscript is saved. Check the source and publish again.'));
+							if (pdf === 'publication.pdf_failed' || pdf === 'publication.pdf_unavailable') {
+								setNotice(pdf === 'publication.pdf_unavailable'
+									? t('PDF compiler temporarily unavailable. Your manuscript is saved. Try publishing again later.')
+									: t('PDF generation failed. Your manuscript is saved. Try publishing again.'));
 								setPending(null);
 								return;
 							}

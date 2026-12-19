@@ -1,4 +1,6 @@
 {
+  "Gitea accepted commit {hash}. Publication is processed separately.": "Gitea accepted commit {{hash}}. Publication is processed separately.",
+  "PDF compiler temporarily unavailable. Your manuscript is saved. Try publishing again later.": "PDF compiler temporarily unavailable. Your manuscript is saved. Try publishing again later.",
   "You can close this panel; publication will continue.": "You can close this panel; publication will continue.",
   "Publication result is not confirmed. Your manuscript is saved. Check its status before submitting again.": "Publication result is not confirmed. Your manuscript is saved. Check its status before submitting again.",
   "Saving manuscript...": "Saving manuscript...",
@@ -7,7 +9,7 @@
   "Waiting for typesetting...": "Waiting for typesetting...",
   "Checking publication...": "Checking publication...",
   "Generating document and PDF...": "Generating document and PDF...",
-  "PDF generation failed. Your manuscript is saved. Check the source and publish again.": "PDF generation failed. Your manuscript is saved. Check the source and publish again.",
+  "PDF generation failed. Your manuscript is saved. Try publishing again.": "PDF generation failed. Your manuscript is saved. Try publishing again.",
   "PDF compiler temporarily unavailable. Retrying automatically. No need to publish again.": "PDF compiler temporarily unavailable. Retrying automatically. No need to publish again.",
   "Preparing and verifying the PDF...": "Preparing and verifying the PDF...",
   "Activating publication...": "Activating publication...",
