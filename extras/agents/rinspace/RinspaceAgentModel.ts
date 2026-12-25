@@ -226,13 +226,12 @@ export class RinspaceAgentModel implements AgentModel {
 			);
 		} catch (error) {
 			if (request.signal?.aborted) throw error;
-			yield retryableTurnFailure('Agent turn network failure');
+			yield retryableTurnFailure('连接琳时网络出错，请稍后再试。');
 			return;
 		}
 		if (result.status >= 500 && result.status <= 599) {
-			yield retryableTurnFailure(
-				`Agent turn is temporarily unavailable (${result.status})`,
-			);
+			const problem = await rinspaceAgentProblem(result, 'turn');
+			yield retryableTurnFailure(problem.message);
 			return;
 		}
 		if (!result.ok) throw await rinspaceAgentProblem(result, 'turn');
@@ -241,7 +240,7 @@ export class RinspaceAgentModel implements AgentModel {
 			rawResponse = await readBoundedResponse(result);
 		} catch (error) {
 			if (request.signal?.aborted || !(error instanceof TypeError)) throw error;
-			yield retryableTurnFailure('Agent turn response was interrupted');
+			yield retryableTurnFailure('琳的回复中断了，请稍后再试。');
 			return;
 		}
 		const response = requireResponse(rawResponse);

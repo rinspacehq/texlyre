@@ -10,6 +10,8 @@ const messages: Partial<Record<string, string>> = {
 	INSUFFICIENT_BALANCE: '善功余额不足，暂时无法继续。',
 	DAILY_LIMIT: '今日琳的使用额度已用完，请明天再试。',
 	TASK_BUDGET_LIMIT: '本次任务的善功预算已用完，请开始新任务。',
+	CONTEXT_LIMIT: '本次任务的上下文已满，请新建任务继续。',
+	SEARCH_REPEATED: '连续三轮搜索结果相同，琳已暂停。请指定文件或换个关键词。',
 	POLICY_LIMIT: '本次任务已达到使用上限，请检查琳的使用策略。',
 	SERVICE_PAUSED: '琳暂时关闭，请稍后再试。',
 	DEPENDENCY_UNAVAILABLE: '琳暂时不可用，请稍后再试。',
@@ -61,6 +63,9 @@ export async function rinspaceAgentProblem(
 	}
 	const message = messages[code];
 	if (message) return new Error(message);
+	if (operation === 'turn' && response.status >= 500 && response.status <= 599) {
+		return new Error(messages.DEPENDENCY_UNAVAILABLE);
+	}
 	const labels: Record<AgentOperation, string> = {
 		config: '琳配置加载失败',
 		create: '琳任务创建失败',

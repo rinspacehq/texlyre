@@ -264,20 +264,22 @@ test('surfaces policy failures and marks temporary failures for an idempotent re
 		[402, '{"code":"INSUFFICIENT_BALANCE"}', '善功余额不足，暂时无法继续。'],
 		[429, '{"code":"DAILY_LIMIT"}', '今日琳的使用额度已用完，请明天再试。'],
 		[429, '{"code":"TASK_BUDGET_LIMIT"}', '本次任务的善功预算已用完，请开始新任务。'],
+		[422, '{"code":"CONTEXT_LIMIT"}', '本次任务的上下文已满，请新建任务继续。'],
+		[422, '{"code":"SEARCH_REPEATED"}', '连续三轮搜索结果相同，琳已暂停。请指定文件或换个关键词。'],
 	] as const) {
 		(fetch as jest.Mock).mockResolvedValueOnce(response(body, status));
 		await expect(collect(new RinspaceAgentModel('run-1'))).rejects.toThrow(
 			message,
 		);
 	}
-	expect(fetch).toHaveBeenCalledTimes(6);
+	expect(fetch).toHaveBeenCalledTimes(8);
 
 	(fetch as jest.Mock).mockResolvedValueOnce(response('{}', 503));
 	await expect(collect(new RinspaceAgentModel('run-1'))).resolves.toEqual([
 		{
 			type: 'finish',
 			reason: 'error',
-			error: 'Agent turn is temporarily unavailable (503)',
+			error: '琳暂时不可用，请稍后再试。',
 			errorClass: 'unknown',
 			errorRetryable: true,
 		},
@@ -288,7 +290,7 @@ test('surfaces policy failures and marks temporary failures for an idempotent re
 		{
 			type: 'finish',
 			reason: 'error',
-			error: 'Agent turn network failure',
+			error: '连接琳时网络出错，请稍后再试。',
 			errorClass: 'unknown',
 			errorRetryable: true,
 		},
@@ -301,12 +303,12 @@ test('surfaces policy failures and marks temporary failures for an idempotent re
 		{
 			type: 'finish',
 			reason: 'error',
-			error: 'Agent turn response was interrupted',
+			error: '琳的回复中断了，请稍后再试。',
 			errorClass: 'unknown',
 			errorRetryable: true,
 		},
 	]);
-	expect(fetch).toHaveBeenCalledTimes(9);
+	expect(fetch).toHaveBeenCalledTimes(11);
 });
 
 
