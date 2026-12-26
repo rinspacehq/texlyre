@@ -375,6 +375,27 @@ test('creates local commits automatically and rewrites every Push into a fresh a
 	expect(mockPushGitCommits).toHaveBeenCalledWith(pushPreview);
 });
 
+test('reads an editor display path as a project file and returns a relative edit baseline', async () => {
+	const read = tool('read_project_files');
+	const display = await read.execute({ files: [{ path: '/main.tex' }, { path: '/notes.md' }] }, context);
+	const relative = await read.execute({ files: [{ path: 'main.tex' }, { path: 'notes.md' }] }, context);
+	expect(display).toMatchObject({
+		ok: true,
+		files: [{ path: 'main.tex', content: 'Hello 琳\nalpha beta' }, { path: 'notes.md', content: 'plain text' }],
+	});
+	expect(display).toEqual(relative);
+	expect(normalizeAgentProjectPath('/main.tex')).toMatchObject({ ok: false });
+});
+
+test('display paths keep project isolation and private file checks', async () => {
+	const read = tool('read_project_files');
+	for (const path of ['//main.tex', '/../main.tex', '/chapter/../main.tex', '/.git/config', '/C:/notes.md', '/etc/passwd']) {
+		const result = await read.execute({ files: [{ path }] }, context);
+		expect(result).toMatchObject({ ok: false });
+	}
+	expect(mockFiles.getFile).not.toHaveBeenCalled();
+});
+
 test('reads the live Y.Text projection with a content identity and rejects binary/private paths', async () => {
 	const read = tool('read_project_files');
 	const result = (await read.execute(

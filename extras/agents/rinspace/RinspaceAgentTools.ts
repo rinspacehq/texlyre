@@ -416,7 +416,7 @@ function listTool(host: RinspaceAgentToolHost): AgentTool {
 function readTool(host: RinspaceAgentToolHost): AgentTool {
 	return createTool({
 		name: 'read_project_files',
-		description: 'Read bounded UTF-8 files from the current FileStore/Y.Text view with SHA-256 baselines.',
+		description: 'Read bounded UTF-8 files from the current FileStore/Y.Text view with SHA-256 baselines. Use project-relative paths such as main.md or chapters/intro.tex.',
 		inputSchema: {
 			type: 'object', additionalProperties: false, required: ['files'],
 			properties: {
@@ -446,7 +446,12 @@ function readTool(host: RinspaceAgentToolHost): AgentTool {
 			let returnedBytes = 0;
 			for (const request of requests) {
 				if (!isRecord(request)) return failure('invalid_input', 'Every file request must be an object');
-				const path = normalizeAgentProjectPath(request.path);
+				// TeXlyre labels files with a leading slash. Only reads accept this
+				// display form. Keep the shared path and write validators strict.
+				const inputPath = request.path;
+				const path = normalizeAgentProjectPath(
+					typeof inputPath === 'string' && inputPath.startsWith('/') ? inputPath.slice(1) : inputPath,
+				);
 				if (typeof path !== 'string') return path;
 				const startLine = boundedInteger(request.startLine, 1, 1, Number.MAX_SAFE_INTEGER);
 				const requestedEnd = request.endLine === undefined
