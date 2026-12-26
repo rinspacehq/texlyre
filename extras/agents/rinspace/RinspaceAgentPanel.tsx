@@ -649,7 +649,7 @@ const ScopedAgentPanel: React.FC<AgentPanelProps> = ({
 			.finally(() => {
 				if (mounted.current) setRestoring(false);
 			});
-	}, [actorId, config, managed, projectId, savedState, toolHost]);
+	}, [actorId, config, managed, projectId, savedState, scope, toolHost]);
 
 	useEffect(() => controller?.subscribe(setView), [controller]);
 

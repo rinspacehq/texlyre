@@ -34,7 +34,7 @@ export function pathIsPrivate(path: string): boolean {
 export function referencePath(file?: { type: string; path: string; isBinary?: boolean; isDeleted?: boolean }) {
 	if (!file || file.type !== 'file' || file.isDeleted || file.isBinary) return;
 	const path = file.path.replace(/^\//, '');
-	if (path.length > 1024 || /[\\\x00-\x1f\x7f]/.test(path) || /^[A-Za-z]:/.test(path) ||
+	if (path.length > 1024 || path.includes('\\') || Array.from(path).some(c => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127) || /^[A-Za-z]:/.test(path) ||
 		path.split('/').some(p => !p || p === '.' || p === '..') ||
 		pathIsPrivate(path) || isBinaryFile(path)) return;
 	return path;

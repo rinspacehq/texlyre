@@ -65,7 +65,7 @@ function modelToolOutput(name: string, value: unknown): unknown {
 	if (name !== 'read_project_files' || !isRinspaceAgentJSONObject(value) || !Array.isArray(value.files)) return value;
 	return { ...value, files: value.files.map(file => {
 		if (!isRinspaceAgentJSONObject(file) || typeof file.numberedContent !== 'string') return file;
-		const { content, ...numbered } = file;
+		const { content: _raw, ...numbered } = file;
 		return numbered;
 	}) };
 }

@@ -27,17 +27,18 @@ function Formula({ raw }: { raw: string }) {
 	const offset = raw.startsWith('$') && !displayMode ? 1 : 2;
 	const source = raw.slice(offset, -offset).trim();
 	if (!source || source.length > 8192) return <code>{raw}</code>;
+	let html: string;
 	try {
 		// Only KaTeX output is inserted as HTML. Raw Markdown never enters the DOM as markup.
-		const html = katex.renderToString(source, {
+		html = katex.renderToString(source, {
 			displayMode, trust: false, strict: 'ignore', throwOnError: true,
 			maxExpand: 300, maxSize: 20, output: 'htmlAndMathml',
 		});
-		return <span className={displayMode ? 'lin-equation' : 'lin-formula'} title={source}>
-			<span dangerouslySetInnerHTML={{ __html: html }} />
-			{displayMode && <CopySource source={source} label="复制 LaTeX" />}
-		</span>;
 	} catch { return <code>{raw}</code>; }
+	return <span className={displayMode ? 'lin-equation' : 'lin-formula'} title={source}>
+		<span dangerouslySetInnerHTML={{ __html: html }} />
+		{displayMode && <CopySource source={source} label="复制 LaTeX" />}
+	</span>;
 }
 
 function renderAnswer(source: string): ReactNode {
