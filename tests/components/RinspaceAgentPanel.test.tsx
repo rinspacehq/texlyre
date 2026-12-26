@@ -608,7 +608,7 @@ test('a slow file lookup cannot attach an earlier selection after switching chap
 
 test('return unsent messages to editable text and de-duplicated chips when a run fails', async () => {
 	sessionStorage.clear();
-	const { withReferences } = await import('@extras/agents/rinspace/RinspaceAgentContext');
+	const { withReferences } = await import('@extras/agents/rinspace/RinspaceAgentDraft');
 	const refs = [{ path: 'A.tex', location: '2:1–2:6', text: '公式 $a$' }];
 	const controller = {
 		runId: 'fail-and-restore', run: jest.fn().mockRejectedValue(new Error('模拟失败')),
