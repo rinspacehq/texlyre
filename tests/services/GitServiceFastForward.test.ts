@@ -106,3 +106,37 @@ test('an unsaved manuscript still blocks the merge and survives unchanged', asyn
  expect(await fs.promises.readFile('/main.md', 'utf8')).toBe(unsaved);
  expect(await fs.promises.readFile('/rinspace.yaml', 'utf8')).toBe(draft);
 });
+
+test('conditional commit pins the verified tree and checks both sides of an edit', async () => {
+ const { fs, options } = await fixture();
+ await fs.promises.writeFile('/main.md', 'First edit', 'utf8');
+ const decode = (bytes: Uint8Array | null) => bytes ? new TextDecoder().decode(bytes) : null;
+ const oid = await gitService.commit('project-ff', 'Scoped edit', null, async (path, before, after) => {
+  expect(path).toBe('main.md');
+  expect(decode(before)).toBe('# Retain the manuscript\n');
+  expect(decode(after)).toBe('First edit');
+ });
+ expect(decode((await git.readBlob({ ...options, oid, filepath: 'main.md' })).blob)).toBe('First edit');
+ expect(await git.resolveRef({ ...options, ref: 'HEAD' })).toBe(oid);
+});
+
+test('a rejected mixed change is neither staged nor committed', async () => {
+ const { fs, options, initial } = await fixture();
+ await fs.promises.writeFile('/main.md', 'Draft', 'utf8');
+ await fs.promises.writeFile('/extra.md', 'Author', 'utf8');
+ await expect(gitService.commit('project-ff', 'Scope', null, async path => {
+  if (path !== 'main.md') throw new Error('Unrelated');
+ })).rejects.toThrow('Unrelated');
+ expect(await git.resolveRef({ ...options, ref: 'HEAD' })).toBe(initial);
+ expect(await git.statusMatrix(options)).toContainEqual(['extra.md', 0, 2, 0]);
+});
+
+test('new typing during verification cannot enter the branch', async () => {
+ const { fs, options, initial } = await fixture();
+ await fs.promises.writeFile('/main.md', 'First edit', 'utf8');
+ await expect(gitService.commit('project-ff', 'Scope', null, async () => {
+  await fs.promises.writeFile('/main.md', 'Concurrent edit', 'utf8');
+ })).rejects.toThrow('changed during staging');
+ expect(await git.resolveRef({ ...options, ref: 'HEAD' })).toBe(initial);
+ expect(await fs.promises.readFile('/main.md', 'utf8')).toBe('Concurrent edit');
+});

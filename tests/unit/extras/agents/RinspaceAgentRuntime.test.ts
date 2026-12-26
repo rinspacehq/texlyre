@@ -4,6 +4,7 @@ import {
 	loadRinspaceAgentRun,
 	reconcileRinspaceAgentMessages,
 	RINSPACE_AGENT_SYSTEM_PROMPT,
+	RinspaceAgentController,
 } from '@extras/agents/rinspace/RinspaceAgentRuntime';
 
 import { loadRinspaceSession } from '@extras/workspace/rinspace/RinspaceSession';
@@ -331,4 +332,53 @@ test.each(['config', 'recover'])('cancels Agent %s reads when a caller closes du
 		: loadRinspaceAgentRun('run-1', 'project-1', abort.signal);
 	await expect(request).rejects.toThrow();
 	expect(fetch).not.toHaveBeenCalled();
+});
+
+function controllerFixture() {
+	const sdk = jest.requireMock('@rinspacehq/cline-embed');
+	const usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
+	let status = 'idle';
+	const run = jest.fn(async () => { status = 'completed'; });
+	sdk.createTool.mockImplementation((definition: unknown) => definition);
+	sdk.AgentRuntime.mockImplementationOnce(() => ({
+		run, subscribe: jest.fn(), abort: jest.fn(), snapshot: () => ({ status, usage }),
+	}));
+	const controller = RinspaceAgentController.restore('run', {
+		enabled: true, model: 'test', maxIterations: 3, maxOutputTokens: 100, maxGoodness: 5,
+	}, { isActive: () => true } as Parameters<typeof RinspaceAgentController.restore>[2], [], usage);
+	const config = sdk.AgentRuntime.mock.calls.at(-1)[0];
+	return { controller, config, run, running: () => { status = 'running'; } };
+}
+
+test.each(['ask', 'plan'] as const)('%s rejects mutations and push approvals at the browser boundary', async mode => {
+	const { controller, config } = controllerFixture();
+	await controller.run('查看项目', mode);
+	for (const name of ['apply_project_patch', 'create_project_file', 'delete_project_file', 'compile_project',
+		'create_git_commit', 'push_git_commits', 'unknown_tool']) {
+		await expect(config.hooks.beforeTool({ tool: { name } })).resolves.toMatchObject({ skip: true });
+	}
+	await expect(config.requestToolApproval({ toolName: 'push_git_commits' })).resolves.toMatchObject({ approved: false });
+});
+
+test('steering precedes the queue, suspends stale actions and returns only unconsumed messages', async () => {
+	const { controller, config, running } = controllerFixture();
+	running();
+	expect(controller.supplement('最后', 'queue')).toBe(true);
+	expect(controller.supplement('先看第二章', 'steer')).toBe(true);
+	await expect(config.hooks.beforeTool({ tool: { name: 'apply_project_patch' } })).resolves.toMatchObject({ skip: true });
+	expect(config.consumePendingUserMessage()).toBe('先看第二章');
+	expect(config.consumePendingUserMessage()).toBeUndefined();
+	controller.detach();
+	expect(controller.supplement('拒绝', 'queue')).toBe(false);
+	expect(controller.takeUnsent()).toEqual(['最后']);
+	expect(controller.takeUnsent()).toEqual([]);
+});
+
+test('while waiting for push approval no new instructions can replace the pending decision', async () => {
+	const { controller, config, running } = controllerFixture();
+	running();
+	const approval = config.requestToolApproval({ toolName: 'push_git_commits' });
+	expect(controller.supplement('继续', 'steer')).toBe(false);
+	controller.detach();
+	await expect(approval).resolves.toMatchObject({ approved: false });
 });

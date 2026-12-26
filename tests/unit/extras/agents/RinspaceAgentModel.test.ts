@@ -327,3 +327,21 @@ test('accepts a long Unicode reply and preserves it in the next turn history', a
 	const body = JSON.parse((fetch as jest.Mock).mock.calls[1][1].body as string);
 	expect(body.messages).toEqual([{ role: 'assistant', content: [{ type: 'text', text }] }]);
 });
+
+test('read-only requests retain edit history and deduplicate numbered read output', async () => {
+	(fetch as jest.Mock).mockResolvedValue(response(JSON.stringify({
+		text:'解释', finishReason:'stop', requestId:'r2',
+		usage:{inputTokens:8,outputTokens:3,cacheReadTokens:0,cacheWriteTokens:0},
+	})));
+	const model = new RinspaceAgentModel('run', () => 'ask');
+	for await (const _ of model.stream({messages: [
+		{role:'tool',id:'t1',createdAt:1,content:[
+			{type:'tool-result',toolName:'apply_project_patch',toolCallId:'edit',output:{ok:true}},
+			{type:'tool-result',toolName:'read_project_files',toolCallId:'read',output:{files:[{content:'文字',numberedContent:'1 | 文字'}]}},
+		]},
+	],tools: []})) { /* drain response */ }
+	const req = JSON.parse((fetch as jest.Mock).mock.calls[0][1].body);
+	expect(req.readOnly).toBe(true);
+	expect(req.messages[0].content[0].toolName).toBe('apply_project_patch');
+	expect(req.messages[0].content[1].output.files[0]).toEqual({numberedContent: '1 | 文字'});
+});

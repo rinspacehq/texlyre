@@ -526,3 +526,105 @@ test.each([
 	} }));
 	expect(await screen.findByText(expected)).toHaveAttribute('data-tone', 'error');
 });
+
+test('preserves unsent text across refresh, isolates projects, and does not submit on restore', async () => {
+	sessionStorage.clear();
+	const first = render(<RinspaceAgentPanel context={context} projectId='one' />);
+	const composer = () => screen.getByLabelText('给琳的消息');
+	await waitFor(() => expect(composer()).toBeEnabled());
+	fireEvent.change(composer(), { target: { value: '下一章先补引理' } });
+	fireEvent.change(screen.getByLabelText('琳的工作方式'), { target: { value: 'plan' } });
+	first.unmount();
+	const second = render(<RinspaceAgentPanel context={context} projectId='one' />);
+	expect(composer()).toHaveValue('下一章先补引理');
+	expect(screen.getByLabelText('琳的工作方式')).toHaveValue('plan');
+	second.rerender(<RinspaceAgentPanel context={context} projectId='two' />);
+	expect(composer()).toHaveValue('');
+	second.rerender(<RinspaceAgentPanel context={{...context,identity:{...context.identity,actorId:'another'}}} projectId='one' />);
+	expect(composer()).toHaveValue('');
+	expect(mockCreate).not.toHaveBeenCalled();
+	second.unmount();
+	sessionStorage.clear();
+});
+
+test('includes a real selection in the first question and never executes it on selection alone', async () => {
+	sessionStorage.clear();
+	const { fileStoreService } = await import('@src/services/FileStoreService');
+	const { hostFileEditorService } = await import('@src/services/HostFileEditorService');
+	Object.assign(fileStoreService, {
+		getCurrentProjectId: () => 'project-1',
+		getFile: async () => ({ path: '/chapters/A.md', type: 'file' }),
+	});
+	const unregister = hostFileEditorService.registerAdapter('project-1', 'one', {
+		read: () => '全部正文',
+		selection: () => ({ text: '选中的 $x^2$', location: '第 2 段' }),
+		apply: () => { throw new Error('unexpected edit'); },
+	});
+	const controller = { runId: 'reference-run', run: jest.fn(), abort: jest.fn(), subscribe: () => () => {} };
+	mockCreate.mockResolvedValue(controller);
+	const panel = render(<RinspaceAgentPanel context={context} projectId='project-1' />);
+	await screen.findByText('chapters/A.md · 第 2 段');
+	expect(mockCreate).not.toHaveBeenCalled();
+	fireEvent.click(screen.getByText('固定'));
+	unregister();
+	fireEvent.change(screen.getByLabelText('琳的工作方式'), { target: { value: 'ask' } });
+	fireEvent.change(screen.getByLabelText('给琳的消息'), { target: { value: '这一步呢？' } });
+	fireEvent.click(screen.getByRole('button', { name: '发送' }));
+	await waitFor(() => expect(controller.run).toHaveBeenCalledWith(expect.stringContaining('选中的 $x^2$'), 'ask'));
+	expect(controller.run.mock.calls[0][0]).not.toContain('全部正文');
+	panel.unmount();
+	sessionStorage.clear();
+});
+
+test('a slow file lookup cannot attach an earlier selection after switching chapters', async () => {
+	sessionStorage.clear();
+	const { fileStoreService } = await import('@src/services/FileStoreService');
+	const { hostFileEditorService: host } = await import('@src/services/HostFileEditorService');
+	let finish!: (data: unknown) => void;
+	const first = new Promise(resolve => { finish = resolve; });
+	Object.assign(fileStoreService, {
+		getCurrentProjectId: () => 'book',
+		getFile: (id: string) => id === 'first' ? first : Promise.resolve({ path: '/B.tex', type: 'file' }),
+	});
+	const register = (id: string) => host.registerAdapter('book', id, {
+		read: () => id, selection: () => ({ text: id, location: '1:1–1:4' }),
+		apply: () => { throw new Error('unexpected edit'); },
+	});
+	const cleanupFirst = register('first');
+	const panel = render(<RinspaceAgentPanel context={context} projectId='book' />);
+	let cleanupSecond!: () => void;
+	act(() => { cleanupSecond = register('second'); });
+	await screen.findByText('B.tex · 1:1–1:4');
+	await act(async () => { finish({ path: '/A.tex', type: 'file' }); await first; });
+	expect(screen.queryByText(/A\.tex/)).toBeNull();
+	expect(screen.getByText('B.tex · 1:1–1:4')).toBeVisible();
+	fireEvent.click(screen.getByLabelText('移除选区'));
+	expect(screen.queryByText(/B\.tex/)).toBeNull();
+	panel.unmount();
+	cleanupFirst();
+	cleanupSecond();
+	sessionStorage.clear();
+});
+
+test('return unsent messages to editable text and de-duplicated chips when a run fails', async () => {
+	sessionStorage.clear();
+	const { withReferences } = await import('@extras/agents/rinspace/RinspaceAgentDraft');
+	const refs = [{ path: 'A.tex', location: '2:1–2:6', text: '公式 $a$' }];
+	const controller = {
+		runId: 'fail-and-restore', run: jest.fn().mockRejectedValue(new Error('模拟失败')),
+		subscribe: () => () => {}, abort: jest.fn(),
+		takeUnsent: () => [withReferences('只看证明', refs), withReferences('最后再检查', refs)],
+	};
+	mockCreate.mockResolvedValue(controller);
+	const panel = render(<RinspaceAgentPanel context={context} projectId='book' />);
+	const composer = screen.getByLabelText('给琳的消息');
+	await waitFor(() => expect(composer).toBeEnabled());
+	fireEvent.change(composer, { target: { value: '请检查' } });
+	fireEvent.click(screen.getByRole('button', { name: '发送' }));
+	await waitFor(() => expect(composer).toHaveValue('只看证明\n最后再检查'));
+	expect(screen.getAllByText('A.tex · 2:1–2:6')).toHaveLength(1);
+	fireEvent.change(screen.getByLabelText('琳的工作方式'), { target: { value: 'edit' } });
+	expect(controller.run).toHaveBeenCalledTimes(1);
+	panel.unmount();
+	sessionStorage.clear();
+});

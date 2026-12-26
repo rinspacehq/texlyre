@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { mapUndo, patchReceipt, type PatchReceipt } from './RinspaceAgentReview';
+import { pathIsPrivate } from './RinspaceAgentFiles';
+import { readPage, toolResultBytes } from './RinspaceReadPage';
 import { nanoid } from 'nanoid';
 import {
 	createTool,
@@ -21,6 +24,7 @@ import {
 	type DocumentTextEdit,
 } from '@/services/DocumentTextEdits';
 import { fileStoreService } from '@/services/FileStoreService';
+import { sha256 } from './RinspaceAgentCommitScope';
 import { gitService } from '@/services/GitService';
 import type {
 	GitPushPreview,
@@ -31,7 +35,6 @@ import type { Document } from '@/types/documents';
 import {
 	getMimeType,
 	isBinaryFile,
-	isTemporaryFile,
 	validateFileName,
 } from '@/utils/fileUtils';
 
@@ -39,31 +42,17 @@ const LIMITS = {
 	list: 200,
 	readFiles: 16,
 	fileBytes: 512 * 1024,
-	readBytes: 768 * 1024,
+
 	indexFiles: 2000,
 	searchMatches: 100,
 	diagnostics: 100,
 	gitChanges: 100,
 	comparisonBytes: 32 * 1024,
 	patchEdits: 64,
-	compileLogBytes: 128 * 1024,
+	compileLogBytes: 32 * 1024,
 	compileIntervalMs: 1500,
-	outputBytes: 1024 * 1024,
+	outputBytes: toolResultBytes,
 } as const;
-
-const generatedSuffixes = [
-	'.aux',
-	'.bbl',
-	'.bcf',
-	'.fdb_latexmk',
-	'.fls',
-	'.log',
-	'.out',
-	'.run.xml',
-	'.synctex',
-	'.synctex.gz',
-	'.toc',
-];
 
 export interface RinspaceAgentDiagnosticSource {
 	id: 'latex' | 'typst' | 'markdown' | 'external';
@@ -84,6 +73,8 @@ export interface RinspaceAgentCompileResult {
 export interface RinspaceAgentToolHost {
 	projectId: string;
 	runId: string;
+	onPatch?: (receipt: PatchReceipt) => void;
+	onWrite?: (path: string, before: string | null, after: string | null) => void;
 	isActive: () => boolean;
 	getDocuments: () => readonly Document[];
 	getDiagnostics: () => readonly RinspaceAgentDiagnosticSource[];
@@ -203,12 +194,6 @@ function boundedText(value: string, limit: number): {
 	return { text, bytes: encoded.byteLength, truncated: true };
 }
 
-async function sha256(value: string | ArrayBuffer): Promise<string> {
-	const bytes = typeof value === 'string' ? new TextEncoder().encode(value) : new Uint8Array(value);
-	const digest = await crypto.subtle.digest('SHA-256', bytes);
-	return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
-}
-
 const isControlCharacter = (character: string): boolean => {
 	const code = character.charCodeAt(0);
 	return code <= 31 || code === 127;
@@ -229,22 +214,6 @@ export function normalizeAgentProjectPath(value: unknown): string | ToolError {
 }
 
 const relativePath = (path: string) => path.replace(/^\/+/, '');
-
-function pathIsPrivate(path: string): boolean {
-	const storePath = `/${path}`;
-	const lower = path.toLowerCase();
-	const base = lower.split('/').at(-1) ?? '';
-	return (
-		isTemporaryFile(storePath) ||
-		base === '.ds_store' ||
-		generatedSuffixes.some((suffix) => base.endsWith(suffix)) ||
-		lower
-			.split('/')
-			.some((part) =>
-				['.cache', '.git', '.svn', '.texlyre', 'node_modules'].includes(part),
-			)
-	);
-}
 
 function writablePathError(path: string): ToolError | null {
 	const invalid = path
@@ -416,7 +385,7 @@ function listTool(host: RinspaceAgentToolHost): AgentTool {
 function readTool(host: RinspaceAgentToolHost): AgentTool {
 	return createTool({
 		name: 'read_project_files',
-		description: 'Read bounded UTF-8 files from the current FileStore/Y.Text view with SHA-256 baselines. Use project-relative paths such as main.md or chapters/intro.tex.',
+		description: 'Read bounded UTF-8 files from the current FileStore/Y.Text view with SHA-256 baselines. Use relative paths. For partial results pass next as the next file request. The first line begins at startColumn (1-based UTF-16); use numberedContent.',
 		inputSchema: {
 			type: 'object', additionalProperties: false, required: ['files'],
 			properties: {
@@ -427,6 +396,7 @@ function readTool(host: RinspaceAgentToolHost): AgentTool {
 						properties: {
 							path: { type: 'string', maxLength: 1024 },
 							startLine: { type: 'integer', minimum: 1 },
+							startColumn: { type: 'integer', minimum: 1 },
 							endLine: { type: 'integer', minimum: 1 },
 						},
 					},
@@ -443,7 +413,7 @@ function readTool(host: RinspaceAgentToolHost): AgentTool {
 			}
 			const requests = input.files;
 			const files = [];
-			let returnedBytes = 0;
+			let remaining = toolResultBytes - 512;
 			for (const request of requests) {
 				if (!isRecord(request)) return failure('invalid_input', 'Every file request must be an object');
 				// TeXlyre labels files with a leading slash. Only reads accept this
@@ -462,30 +432,13 @@ function readTool(host: RinspaceAgentToolHost): AgentTool {
 				}
 				const record = await readText(path, host);
 				if (!('content' in record)) return record;
-				const lines = record.content.split('\n');
-				const endLine = Math.min(requestedEnd ?? lines.length, lines.length);
-				const content = lines.slice(startLine - 1, endLine).join('\n');
-				returnedBytes += byteLength(content);
-				if (returnedBytes > LIMITS.readBytes) {
-					return failure('limit_exceeded', 'Combined read exceeds the response limit', {
-						limit: LIMITS.readBytes,
-						actual: returnedBytes,
-						retry: { files: [{ path, startLine, endLine: Math.max(startLine, Math.floor(endLine / 2)) }] },
-					});
-				}
-				files.push({
-					fileId: record.fileId,
-					path,
-					contentSha256: record.contentSha256,
-					bytes: record.bytes,
-					totalLines: record.totalLines,
-					startLine,
-					endLine,
-					content,
-					numberedContent: lines.slice(startLine - 1, endLine)
-						.map((line, index) => `${startLine + index} | ${line.replace(/\r$/, '')}`)
-						.join('\n'),
-				});
+				const column = boundedInteger(request.startColumn, 1, 1, Number.MAX_SAFE_INTEGER);
+				if (column === null) return failure('invalid_input', 'Invalid startColumn');
+				const budget = Math.floor(remaining / (requests.length - files.length));
+				const page = readPage(record, startLine, column, requestedEnd, budget);
+				if (!page) return failure('invalid_input', 'Check the range or request one file at a time', { retry: { files: [{ path }] } });
+				files.push(page);
+				remaining -= byteLength(JSON.stringify(page)) + 1;
 			}
 			return bound({ ok: true, projectId: host.projectId, files }, { files: requests.slice(0, 1) });
 		},
@@ -521,7 +474,25 @@ function textPositionOffset(
 	return column - 1 <= end - start ? start + column - 1 : null;
 }
 
-function patchTool(host: RinspaceAgentToolHost): AgentTool {
+export async function undoAgentPatch(host: RinspaceAgentToolHost, receipt: PatchReceipt, index?: number) {
+	const record = await readText(receipt.path, host);
+	if (!('content' in record) || record.fileId !== receipt.fileId) throw new Error('原文件已切换，无法撤销。');
+	const ranges = mapUndo(receipt, record.content, index === undefined ? receipt.parts : [receipt.parts[index]]);
+	const position = (offset: number) => ({
+		line: record.content.slice(0, offset).split('\n').length,
+		column: offset === 0 ? 1 : offset - record.content.lastIndexOf('\n', offset - 1),
+	});
+	const result = await patchTool({ ...host, onPatch: undefined }, record.fileId).execute({
+		path: record.path, expectedSha256: record.contentSha256,
+		edits: ranges.map(({ from, to, insert }) => {
+			const start = position(from), end = position(to);
+			return { startLine: start.line, startColumn: start.column, endLine: end.line, endColumn: end.column, replacement: insert };
+		}),
+	}, { agentId: 'review', iteration: 0, toolCallId: 'undo-' + nanoid() });
+	if (!isRecord(result) || !result.ok) throw new Error('文件已经变化，未能撤销。请重新核对。');
+}
+
+function patchTool(host: RinspaceAgentToolHost, targetId?: string): AgentTool {
 	return createTool({
 		name: 'apply_project_patch',
 		description: 'Apply bounded text edits using the latest SHA-256 baseline and numberedContent from read_project_files. Lines and UTF-16 columns are 1-based; the end position is exclusive. Equal start/end positions insert text without replacing it. Read again after conflicts or invalid ranges; never guess coordinates.',
@@ -576,7 +547,7 @@ function patchTool(host: RinspaceAgentToolHost): AgentTool {
 				if (!('content' in refreshed)) return refreshed;
 				record = refreshed;
 			}
-			if (record.contentSha256 !== input.expectedSha256) {
+			if ((targetId && targetId !== record.fileId) || record.contentSha256 !== input.expectedSha256) {
 				return failure('conflict', 'File content changed after the Agent read it; read the file again before editing', {
 					retry: { action: 'read_project_files', path, actualSha256: record.contentSha256 },
 				});
@@ -702,13 +673,18 @@ function patchTool(host: RinspaceAgentToolHost): AgentTool {
 					host.markOpenFilePersisted(record.fileId, nextContent);
 				}
 			}
+			const afterSha256 = await sha256(nextContent);
+			if (record.content !== nextContent) {
+				host.onWrite?.(path, record.contentSha256, afterSha256);
+				host.onPatch?.(patchReceipt(origin.operationId, record.fileId, path, record.content, nextContent, edits));
+			}
 			return bound({
 				ok: true,
 				projectId: host.projectId,
 				fileId: record.fileId,
 				path,
 				beforeSha256: record.contentSha256,
-				afterSha256: await sha256(nextContent),
+				afterSha256,
 				bytes: nextBytes,
 				transactionOrigin: origin.operationId,
 			}, { action: 'read_project_files', path });
@@ -775,12 +751,14 @@ function createFileTool(host: RinspaceAgentToolHost): AgentTool {
 					retry: { action: 'choose_another_path', path },
 				});
 			}
+			const contentSha256 = await sha256(input.content);
+			host.onWrite?.(path, null, contentSha256);
 			return {
 				ok: true,
 				projectId: host.projectId,
 				fileId: created.file.id,
 				path,
-				contentSha256: await sha256(input.content),
+				contentSha256,
 				bytes,
 			};
 		},
@@ -878,6 +856,8 @@ function renameFileTool(host: RinspaceAgentToolHost): AgentTool {
 						: 'Linked document changed and the browser rename could not be rolled back; refresh the project before continuing',
 				);
 			}
+			host.onWrite?.(path, confirmation.contentSha256, null);
+			host.onWrite?.(newPath, null, confirmation.contentSha256);
 			return {
 				ok: true,
 				projectId: host.projectId,
@@ -960,6 +940,7 @@ function deleteFileTool(host: RinspaceAgentToolHost): AgentTool {
 						: 'Linked document changed and the browser deletion could not be rolled back; refresh the project before continuing',
 				);
 			}
+			host.onWrite?.(path, confirmation.contentSha256, null);
 			return {
 				ok: true,
 				projectId: host.projectId,
@@ -1355,7 +1336,7 @@ function compileProjectTool(
 function createGitCommitTool(host: RinspaceAgentToolHost): AgentTool {
 	return createTool({
 		name: 'create_git_commit',
-		description: 'Create a local Git commit from the current project persisted worktree using the confirmed managed identity.',
+		description: 'Commit only this task’s own persisted changes. If unrelated or mixed edits are present, leave them untouched and ask the author to review in Git. Never overwrite them to make a commit.',
 		inputSchema: {
 			type: 'object',
 			additionalProperties: false,

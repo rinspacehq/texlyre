@@ -120,3 +120,20 @@ test('background reads leave pending input alone; explicit collection flushes it
 	expect(service.collect('project-1')).toEqual([{ fileId: 'math-file', content: 'document with committed formula' }]);
 	expect(flush).toHaveBeenCalledTimes(1);
 });
+
+test('linked document selection is project scoped and never becomes an ordinary draft', () => {
+	const service = new HostFileEditorService();
+	const view = new EditorView({state: EditorState.create({ doc:'hello\nworld', selection: {anchor: 2, head: 8} })});
+	const close = service.registerDocument('book', 'chapter', view);
+	expect(service.activeEditor('other')).toBeUndefined();
+	const active = service.activeEditor('book');
+	expect(active?.documentId).toBe('chapter');
+	expect(active?.adapter.selection?.()).toEqual({text:'llo\nwo',location:'1:3–2:3'});
+	expect(service.collect('book')).toEqual([]);
+	expect(service.read('book', 'chapter')).toBeUndefined();
+	view.dispatch({selection:{anchor:1}});
+	expect(active?.adapter.selection?.()).toBeUndefined();
+	close();
+	expect(service.activeEditor('book')).toBeUndefined();
+	view.destroy();
+});

@@ -55,8 +55,16 @@ import type {
 	RinspaceAgentCompileResult,
 	RinspaceAgentToolHost,
 } from './RinspaceAgentTools';
+import { AgentCommitScope } from './RinspaceAgentCommitScope';
 import { RinspaceAgentBill } from './RinspaceAgentBill';
 import type { RinspaceAgentBilling } from './RinspaceAgentBilling';
+import { RinspaceAnswer } from './RinspaceAnswer';
+import { AgentContextBar, PromptContent } from './RinspaceAgentContext';
+import { useAgentDraft, useEditorContext, byteSize, splitPrompt, withReferences } from './RinspaceAgentDraft';
+import { AgentHistory } from './RinspaceAgentHistory';
+import { archiveConversation, discussion } from './RinspaceAgentArchive';
+import { changedLineCounts, type PatchReceipt } from './RinspaceAgentReview';
+import { ReviewPanel } from './RinspaceReviewPanel';
 import './styles.css';
 
 type AgentMessage = RinspaceAgentViewState['snapshot']['messages'][number];
@@ -93,35 +101,6 @@ function boundedJson(value: unknown): string {
 	return text.length > TOOL_DETAIL_LIMIT
 		? `${text.slice(0, TOOL_DETAIL_LIMIT)}\n…（详情已截断）`
 		: text;
-}
-
-function changedLineCounts(before: string, after: string): {
-	additions: number;
-	deletions: number;
-} {
-	const beforeLines = before ? before.split('\n') : [];
-	const afterLines = after ? after.split('\n') : [];
-	let prefix = 0;
-	while (
-		prefix < beforeLines.length &&
-		prefix < afterLines.length &&
-		beforeLines[prefix] === afterLines[prefix]
-	) {
-		prefix += 1;
-	}
-	let suffix = 0;
-	while (
-		suffix < beforeLines.length - prefix &&
-		suffix < afterLines.length - prefix &&
-		beforeLines[beforeLines.length - suffix - 1] ===
-			afterLines[afterLines.length - suffix - 1]
-	) {
-		suffix += 1;
-	}
-	return {
-		additions: afterLines.length - prefix - suffix,
-		deletions: beforeLines.length - prefix - suffix,
-	};
 }
 
 function ToolDiffs({ output }: { output: unknown }) {
@@ -166,6 +145,27 @@ function ToolDiffs({ output }: { output: unknown }) {
 	);
 }
 
+function actionLabel(name: string, result?: Extract<AgentMessagePart, { type: 'tool-result' }>) {
+	const label = TOOL_LABELS[name] ?? name;
+	if (!result) return label;
+	const output = result.output;
+	if (result.isError) {
+		const reason = isRecord(output) && output.error;
+		if (reason === '当前为只读模式') return '只读模式 · 已跳过' + label;
+		if (reason === '用户补充了要求，请按新要求重新判断') return '收到补充 · 已跳过' + label;
+		if (reason === '任务已停止') return '已停止 · ' + label;
+		return label + '失败';
+	}
+	if (isRecord(output) && typeof output.path === 'string') {
+		const verb: Record<string, string> = {
+			apply_project_patch: '已修改', create_project_file: '已创建',
+			rename_project_file: '已重命名为', delete_project_file: '已删除',
+		};
+		if (verb[name]) return verb[name] + ' ' + output.path;
+	}
+	return label + '完成';
+}
+
 function toolStatus(
 	part: Extract<AgentMessagePart, { type: 'tool-call' }>,
 	resultById: ReadonlyMap<string, Extract<AgentMessagePart, { type: 'tool-result' }>>,
@@ -191,16 +191,17 @@ function MessageContent({
 	return (
 		<div className='rinspace-agent-message-parts'>
 			{message.content.map((part, index) => {
+				if (part.type === 'text' && message.role === 'user') return <PromptContent key={index} text={part.text} />;
+				if (part.type === 'text' && message.role === 'assistant') return <RinspaceAnswer key={index} source={part.text} />;
 				if (part.type === 'text' || part.type === 'reasoning') {
 					return <p key={`${part.type}-${index}`}>{part.text}</p>;
 				}
 				if (part.type === 'tool-call') {
 					const result = resultById.get(part.toolCallId);
-					const label = TOOL_LABELS[part.toolName] ?? part.toolName;
 					return (
 						<AgentToolView
 							key={`call-${part.toolCallId}`}
-							label={result ? `${label}${result.isError ? '失败' : '完成'}` : label}
+							label={actionLabel(part.toolName, result)}
 							status={toolStatus(part, resultById, pendingToolCalls)}
 						>
 							{result ? (
@@ -220,7 +221,7 @@ function MessageContent({
 					return (
 						<AgentToolView
 							key={`result-${part.toolCallId}`}
-							label={`${TOOL_LABELS[part.toolName] ?? part.toolName}${part.isError ? '失败' : '完成'}`}
+							label={actionLabel(part.toolName, part)}
 							status={part.isError ? 'error' : 'success'}
 						>
 							<ToolDiffs output={part.output} />
@@ -237,7 +238,7 @@ function MessageContent({
 	);
 }
 
-const RinspaceAgentPanel: React.FC<AgentPanelProps> = ({
+const ScopedAgentPanel: React.FC<AgentPanelProps> = ({
 	context,
 	projectId,
 	collapsed: controlledCollapsed,
@@ -261,7 +262,14 @@ const RinspaceAgentPanel: React.FC<AgentPanelProps> = ({
 		if (controlledCollapsed === undefined) setInternalCollapsed(next);
 		onCollapsedChange?.(next);
 	};
-	const [prompt, setPrompt] = useState('');
+	const scope = 'lin:' + JSON.stringify([actorId, projectId]);
+	const { prompt, mode, pinned, setPrompt, setMode, setPinned, restoreInputs } = useAgentDraft(scope);
+	const editorContext = useEditorContext(projectId);
+	const [history, setHistory] = useState(false);
+	const [reviews, setReviews] = useState<PatchReceipt[]>([]);
+	const [reviewing, setReviewing] = useState(false);
+	const reviewLock = useRef(false);
+	const [commitScope] = useState(() => new AgentCommitScope());
 	const [pendingPrompt, setPendingPrompt] = useState<string | null>(null);
 	const [config, setConfig] = useState<RinspaceAgentConfig | null>(null);
 	const [controller, setController] = useState<RinspaceAgentController | null>(null);
@@ -481,6 +489,10 @@ const RinspaceAgentPanel: React.FC<AgentPanelProps> = ({
 		() => ({
 			projectId,
 			isActive: () => mounted.current,
+			onWrite: commitScope.record,
+			onPatch: receipt => {
+				if (mounted.current) setReviews(list => [receipt, ...list]);
+			},
 			getDocuments: () => toolState.current.documents,
 			getDiagnostics: () => toolState.current.diagnostics,
 			readOpenFileContent: (fileId) => {
@@ -535,13 +547,15 @@ const RinspaceAgentPanel: React.FC<AgentPanelProps> = ({
 			},
 			createGitCommit: async (message) => {
 				await saveProjectEditorDrafts(projectId);
-				return gitService.commit(projectId, message, null);
+				const oid = await gitService.commit(projectId, message, null, commitScope.verify);
+				commitScope.clear();
+				return oid;
 			},
 			prepareGitPush: () => gitSyncService.preparePush(projectId, secrets),
 			pushGitCommits: (preview) =>
 				gitSyncService.push(projectId, secrets, preview),
 		}),
-		[changeProject, projectId, secrets],
+		[changeProject, commitScope, projectId, secrets],
 	);
 	useEffect(() => {
 		const lifecycle = new AbortController();
@@ -605,6 +619,7 @@ const RinspaceAgentPanel: React.FC<AgentPanelProps> = ({
 				setBilling(run.billing ?? null);
 				restoredBillRun.current = run.id;
 				if (!isRinspaceAgentRunResumable(run.status)) {
+					archiveConversation(scope, run.id, savedState.messages);
 					setError('上一项琳任务已结束，请开始新任务');
 					return;
 				}
@@ -636,7 +651,7 @@ const RinspaceAgentPanel: React.FC<AgentPanelProps> = ({
 			.finally(() => {
 				if (mounted.current) setRestoring(false);
 			});
-	}, [actorId, config, managed, projectId, savedState, toolHost]);
+	}, [actorId, config, managed, projectId, savedState, scope, toolHost]);
 
 	useEffect(() => controller?.subscribe(setView), [controller]);
 
@@ -708,16 +723,52 @@ const RinspaceAgentPanel: React.FC<AgentPanelProps> = ({
 
 	const running = starting || view?.snapshot.status === 'running';
 	const approval = view?.pendingApproval;
-	const canSend = config && !restoring && !running && !approval && !stopped;
+	const canSend = config && !reviewing && !restoring && !running && !approval && !stopped;
 
-	const start = async () => {
+	const canFollow = Boolean(controller && view?.snapshot.status === 'running' && !approval && !stopped);
+	const resolveReview = async (receipt: PatchReceipt, undo: boolean, index?: number) => {
+		if (running || startPending.current || reviewLock.current || !reviews.includes(receipt)) return;
+		reviewLock.current = true;
+		setReviewing(true);
+		try {
+			if (undo) {
+				const release = rinspaceAuthoringActivity.acquire(projectId);
+				try {
+					const { undoAgentPatch } = await import('./RinspaceAgentTools');
+					await undoAgentPatch({ ...toolHost, runId: 'manual-review' }, receipt, index);
+				} finally { release(); }
+			}
+			setReviews(current => current.flatMap(item => {
+				if (item !== receipt) return [item];
+				if (index === undefined || item.parts.length === 1) return [];
+				return [{ ...item, parts: item.parts.filter((_, n) => n !== index) }];
+			}));
+		} finally {
+			reviewLock.current = false;
+			setReviewing(false);
+		}
+	};
+	const start = async (kind: 'steer' | 'queue' = 'steer') => {
 		const lifecycle = lifecycleAbort.current;
 		const draft = prompt;
-		const input = draft.trim();
+		const refs = editorContext.implicit ? [...pinned, editorContext.implicit] : pinned;
+		const input = withReferences(draft.trim(), refs);
+		if (byteSize(input) > 64 * 1024) {
+			setError('本条消息和引用超过 64 KiB，请缩短选区或移除部分引用。');
+			return;
+		}
+		if (canFollow && draft.trim()) {
+			if (!controller?.supplement(input, kind)) { setError('暂时无法追加，请待当前步骤完成。'); return; }
+			setError('');
+			setPrompt('');
+			editorContext.dismiss(editorContext.current);
+			return;
+		}
 		if (
 			!managed ||
+			reviewLock.current ||
 			!canSend ||
-			!input ||
+			!draft.trim() ||
 			!lifecycle ||
 			lifecycle.signal.aborted ||
 			startPending.current
@@ -770,14 +821,21 @@ const RinspaceAgentPanel: React.FC<AgentPanelProps> = ({
 			}
 			submitted = true;
 			setPendingPrompt(null);
-			await active.run(input);
+			editorContext.dismiss(editorContext.current);
+			try {
+				if (mode === 'edit') await active.run(input);
+				else await active.run(input, mode);
+			} finally {
+				if (mounted.current && generation === taskGeneration.current)
+					restoreInputs(active.takeUnsent?.() ?? []);
+			}
 		} catch (reason) {
 			if (
 				mounted.current &&
 				!lifecycle.signal.aborted &&
 				generation === taskGeneration.current
 			) {
-				if (!submitted) setPrompt((current) => current || draft);
+				if (!submitted) setPrompt(current => current || draft);
 				setError(reason instanceof Error ? reason.message : '琳任务失败');
 			}
 		} finally {
@@ -803,15 +861,20 @@ const RinspaceAgentPanel: React.FC<AgentPanelProps> = ({
 		pendingCreateAbort.current = null;
 		setStopped(controllerRef.current !== null);
 		controllerRef.current?.abort();
-		if (pendingPrompt) setPrompt((current) => current || pendingPrompt);
+		if (pendingPrompt) setPrompt(current => current || splitPrompt(pendingPrompt).text);
+		restoreInputs(controllerRef.current?.takeUnsent?.() ?? []);
 		setStarting(false);
 		composerRef.current?.focus();
 	};
 
-	const reset = () => {
-		if (restoring || running || approval || startPending.current) return;
+	const reset = (continueFrom?: string) => {
+		if (restoring || running || approval || startPending.current || reviewLock.current) return;
+		if (controller && view) archiveConversation(scope, controller.runId, view.snapshot.messages);
 		controllerRef.current?.abort();
 		controllerRef.current = null;
+		commitScope.clear();
+		setHistory(false);
+		setPinned([...(prompt.trim() ? pinned : []), ...(continueFrom ? [{ path: '上次对话摘录', text: continueFrom }] : [])]);
 		setController(null);
 		setView(null);
 		setStopped(false);
@@ -832,7 +895,7 @@ const RinspaceAgentPanel: React.FC<AgentPanelProps> = ({
 		role: 'user',
 		content: (
 			<div className='rinspace-agent-message-parts'>
-				<p>{pendingPrompt}</p>
+				<PromptContent text={pendingPrompt} />
 				{!starting && <small>未发送</small>}
 			</div>
 		),
@@ -851,7 +914,9 @@ const RinspaceAgentPanel: React.FC<AgentPanelProps> = ({
 					</span>
 				</div>
 				<div className='ui-toolbar-actions' data-gap='xs'>
-					<button type='button' className='button secondary' onClick={reset} disabled={restoring || running || Boolean(approval)}>
+					{!collapsed && <button type="button" className="button secondary" disabled={running || restoring || !!approval}
+						aria-pressed={history} onClick={() => setHistory(!history)}>{history ? '返回' : '历史'}</button>}
+					<button type='button' className='button secondary' onClick={() => reset()} disabled={restoring || running || Boolean(approval)}>
 						新任务
 					</button>
 					{collapsed && running && (
@@ -871,6 +936,7 @@ const RinspaceAgentPanel: React.FC<AgentPanelProps> = ({
 			</div>
 			{!collapsed && (
 				<div className='ui-panel-content' data-role='agent'>
+					{history ? <AgentHistory scope={scope} close={() => setHistory(false)} resume={summary => reset(summary)} /> : <>
 					<AgentMessageList empty={<></>} messages={shownMessages} />
 					{approval && (
 						<AgentApprovalCard
@@ -882,8 +948,26 @@ const RinspaceAgentPanel: React.FC<AgentPanelProps> = ({
 						/>
 					)}
 					{visibleError && <div className='ui-message' data-tone='error'>{visibleError}</div>}
-					{stopped && !running && <div className='ui-message'>开始新任务后可发送草稿。</div>}
-					<div className='rinspace-agent-composer ui-toolbar'>
+					{stopped && !running && <button type="button" className="button secondary"
+						onClick={() => reset(discussion(view?.snapshot.messages ?? []))}>引用已完成的对话继续</button>}
+					{!stopped && !!view?.followUps?.length && <div className="lin-queue">{view.followUps.map((item, i) => <div className="lin-pending" key={i}>
+						<span>{item.kind === 'steer' ? '下一步补充' : '排队'} · {splitPrompt(item.input).text}</span>
+						<button type="button" aria-label="取回消息" onClick={() => {
+							restoreInputs([item.input]);
+							controller?.removeFollowUp(i);
+						}}>取回</button>
+					</div>)}</div>}
+					<ReviewPanel receipts={reviews} disabled={running || reviewing || !!approval} resolve={resolveReview} />
+					<div className='rinspace-agent-composer'>
+						<div className="lin-compose-tools">
+							<select aria-label="琳的工作方式" value={mode} disabled={running || !!approval}
+								onChange={e => setMode(e.target.value as typeof mode)}>
+								<option value="ask">提问 · 只读</option><option value="plan">规划 · 只读</option>
+								<option value="edit">编辑</option>
+							</select>
+							<AgentContextBar projectId={projectId} pinned={pinned} onChange={setPinned} editor={editorContext} diagnostics={diagnostics} />
+						</div>
+						<div className="lin-input-row">
 						<textarea
 							ref={composerRef}
 							className='ui-field-control'
@@ -898,7 +982,7 @@ const RinspaceAgentPanel: React.FC<AgentPanelProps> = ({
 							onKeyDown={(event) => {
 								if (
 									event.key === 'Enter' &&
-									canSend &&
+									(canSend || canFollow) &&
 									!event.repeat &&
 									!event.shiftKey &&
 									!composing.current &&
@@ -906,13 +990,18 @@ const RinspaceAgentPanel: React.FC<AgentPanelProps> = ({
 									event.nativeEvent.keyCode !== 229
 								) {
 									event.preventDefault();
-									void start();
+									void start(event.altKey ? 'queue' : 'steer');
 								}
 							}}
-							placeholder='让琳阅读、修改、编译或提交当前项目…'
+							aria-label="给琳的消息" onFocus={() => editorContext.refresh.current()}
+							placeholder={canFollow ? '补充要求，Alt + Enter 排队…' : mode === 'ask' ? '询问当前项目…' : mode === 'plan' ? '让琳调查并制定计划…' : '让琳阅读、修改、编译或提交当前项目…'}
 							disabled={!config || restoring}
 							rows={3}
 						/>
+						{canFollow && prompt.trim() && <div className="lin-follow">
+							<button type="button" className="button secondary" onClick={() => void start()}>补充</button>
+							<button type="button" className="button secondary" onClick={() => void start('queue')}>排队</button>
+						</div>}
 						{running ? (
 							<button key='stop' type='button' className='button primary' onClick={stop}>
 								停止
@@ -923,11 +1012,16 @@ const RinspaceAgentPanel: React.FC<AgentPanelProps> = ({
 							</button>
 						)}
 					</div>
+					</div>
 					<RinspaceAgentBill bill={billing} stale={billingStale} />
+					</>}
 				</div>
 			)}
 		</section>
 	);
 };
 
-export default RinspaceAgentPanel;
+export default function RinspaceAgentPanel(props: AgentPanelProps) {
+	const actor = props.context.mode === 'managed' ? props.context.identity.actorId : null;
+	return <ScopedAgentPanel key={JSON.stringify([actor, props.projectId])} {...props} />;
+}

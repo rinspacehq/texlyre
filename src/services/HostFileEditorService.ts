@@ -16,7 +16,15 @@ export type HostFileEditResult =
 
 export const hostFileEditOrigin = Annotation.define<HostDocumentEditOrigin>();
 
+export interface HostEditorSelection {
+	text: string;
+	location: string;
+}
+
 export interface HostFileEditorAdapter {
+	element?: HTMLElement;
+	selection?(): HostEditorSelection | undefined;
+	focus?(): void;
 	read(): string;
 	flush?(): void;
 	apply(
@@ -28,12 +36,53 @@ export interface HostFileEditorAdapter {
 export class HostFileEditorService {
 	private readonly editors = new Map<string, HostFileEditorAdapter>();
 
+	private readonly active = new Map<string, {
+		fileId?: string; documentId?: string;
+		adapter: Pick<HostFileEditorAdapter, 'element' | 'focus' | 'selection'>;
+	}>();
+	private readonly listeners = new Set<() => void>();
+
+	subscribeActive(listener: () => void): () => void {
+		this.listeners.add(listener);
+		return () => { this.listeners.delete(listener); };
+	}
+
+	activeEditor(projectId: string) {
+		return this.active.get(projectId);
+	}
+
 	private static key(projectId: string, fileId: string): string {
 		return JSON.stringify([projectId, fileId]);
 	}
 
+	private sourceSelection(view: EditorView) {
+		return {
+			element: view.dom,
+			focus: () => view.focus(),
+			selection: () => {
+				const { doc, selection } = view.state;
+				const { from, to, empty } = selection.main;
+				if (empty) return;
+				const start = doc.lineAt(from);
+				const end = doc.lineAt(to);
+				return {
+					text: doc.sliceString(from, to),
+					location: [start.number, from - start.from + 1].join(':') +
+						'–' + [end.number, to - end.from + 1].join(':'),
+				};
+			},
+		};
+	}
+
+	// Linked Y.Text editors expose selection only; their writes and saves still
+	// go through the collaboration service, never through the ordinary file adapter.
+	registerDocument(projectId: string, documentId: string, view: EditorView) {
+		return this.track(projectId, { documentId }, this.sourceSelection(view));
+	}
+
 	register(projectId: string, fileId: string, view: EditorView): () => void {
 		return this.registerAdapter(projectId, fileId, {
+			...this.sourceSelection(view),
 			read: () => view.state.doc.toString(),
 			apply: (edits, origin) => {
 				view.dispatch({
@@ -60,8 +109,28 @@ export class HostFileEditorService {
 	): () => void {
 		const key = HostFileEditorService.key(projectId, fileId);
 		this.editors.set(key, adapter);
+		const detach = this.track(projectId, { fileId }, adapter, () => this.editors.get(key) === adapter);
 		return () => {
 			if (this.editors.get(key) === adapter) this.editors.delete(key);
+			detach();
+		};
+	}
+
+	private track(projectId: string, identity: { fileId: string } | { documentId: string },
+		adapter: Pick<HostFileEditorAdapter, 'element' | 'focus' | 'selection'>, valid = () => true) {
+		const activate = () => {
+			if (!valid()) return;
+			this.active.set(projectId, { ...identity, adapter });
+			this.listeners.forEach(listener => listener());
+		};
+		adapter.element?.addEventListener('focusin', activate);
+		activate();
+		return () => {
+			adapter.element?.removeEventListener('focusin', activate);
+			if (this.active.get(projectId)?.adapter === adapter) {
+				this.active.delete(projectId);
+				this.listeners.forEach(listener => listener());
+			}
 		};
 	}
 
