@@ -888,6 +888,8 @@ export const useEditorView = (
 					identity.fileId,
 					view,
 				);
+			} else if (!isEditingFile && documentId) {
+				unregisterHostFileEditor = hostFileEditorService.registerDocument(projectId, documentId, view);
 			}
 			lastFileViewKeyRef.current = viewKey;
 			applyEditorAppearance(view, editorSettings);

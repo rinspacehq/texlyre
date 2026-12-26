@@ -80,7 +80,8 @@ test('Agent tools are a closed project-scoped set with approval only for Push', 
 	assert.match(tools, /getCurrentProjectId\(\) !== host\.projectId/);
 	assert.match(tools, /part === '\.\.'|part === "\.\."/);
 	assert.match(tools, /isBinaryFile/);
-	assert.match(tools, /isTemporaryFile/);
+	assert.ok(tools.includes("import { pathIsPrivate } from './RinspaceAgentFiles'"));
+	assert.ok((await readFile(path.join(agentRoot, 'RinspaceAgentFiles.ts'), 'utf8')).includes('isTemporaryFile(storePath)'));
 	assert.match(tools, /contentSha256/);
 	assert.doesNotMatch(tools, /\bfetch\(/);
 });

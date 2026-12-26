@@ -29,6 +29,10 @@ export interface GitChange {
 	type: GitChangeType;
 }
 
+export type VerifyCommitChange = (
+	path: string, before: Uint8Array | null, after: Uint8Array | null,
+) => Promise<void>;
+
 export interface GitBranch {
 	name: string;
 	oid: string;
@@ -506,7 +510,7 @@ class GitService {
 		return this.orderHistory(entries, headOid);
 	}
 
-	private async stageAll(projectId: string): Promise<void> {
+	private async stageAll(projectId: string, allowed?: ReadonlySet<string>): Promise<void> {
 		const git = await getGit();
 		const { options } = this.repo(projectId);
 		const matrix = await git.statusMatrix(options);
@@ -514,6 +518,10 @@ class GitService {
 			([, head, workdir, stage]) => head !== workdir || head !== stage,
 		);
 
+		if (allowed && changed.some(([path, head, workdir, stage]) =>
+			!allowed.has(path) || (stage !== head && stage !== workdir))) {
+			throw new Error('Staged files changed. Review changes in Git.');
+		}
 		for (const [filepath, , workdir] of changed) {
 			if (workdir === 0) {
 				await git.remove({ ...options, filepath });
@@ -527,6 +535,7 @@ class GitService {
 		projectId: string,
 		message: string,
 		user: User | null,
+		verify?: VerifyCommitChange,
 	): Promise<string> {
 		if (!(await this.isInitialized(projectId))) {
 			await this.initialize(projectId);
@@ -534,7 +543,9 @@ class GitService {
 
 		const trimmedMessage = message.trim();
 		if (!trimmedMessage) throw new Error('Commit message is required');
-		if ((await this.getChanges(projectId)).length === 0) {
+		const base = await this.getHeadOid(projectId);
+		const changes = await this.getChangesFromRef(projectId, base);
+		if (!changes.length) {
 			throw new Error('There are no changes to commit');
 		}
 
@@ -542,12 +553,31 @@ class GitService {
 		const { fileSystem, options } = this.repo(projectId);
 		const author =
 			this.managedCommitIdentities.get(projectId) ?? authorForUser(user);
-		await this.stageAll(projectId);
-		const oid = await git.commit({
-			...options,
-			message: trimmedMessage,
-			author,
-		});
+		const commit = { ...options, message: trimmedMessage, author };
+		let tree: string | undefined;
+		if (verify) {
+			// Check original and final bytes before staging. Validate the resulting
+			// immutable tree too, since writes may race with asynchronous git.add.
+			const expected = base ? await this.readCommitFileMap(projectId, base) : new Map<string, string>();
+			for (const { path } of changes) {
+				const before = base && expected.has(path) ? await this.readCommitBlob(projectId, base, path) : null;
+				const after = await this.readComparisonRef(projectId, path, { kind: 'worktree' });
+				await verify(path, before, after);
+				if (after) expected.set(path, (await git.hashBlob({ object: after })).oid);
+				else expected.delete(path);
+			}
+			await this.stageAll(projectId, new Set(changes.map(change => change.path)));
+			const candidate = await git.commit({ ...commit, noUpdateBranch: true });
+			const actual = await this.readCommitFileMap(projectId, candidate);
+			if (actual.size !== expected.size || [...expected].some(([path, id]) => actual.get(path) !== id)
+				|| (await this.getHeadOid(projectId)) !== base) {
+				throw new Error('Files changed during staging. Review changes in Git.');
+			}
+			tree = (await git.readCommit({ ...options, oid: candidate })).commit.tree;
+		} else {
+			await this.stageAll(projectId);
+		}
+		const oid = await git.commit({ ...commit, ...(tree ? { tree } : {}) });
 		await this.setWorktreeBase(projectId, oid);
 		await fileSystem.flush();
 		return oid;

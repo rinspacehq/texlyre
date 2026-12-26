@@ -171,6 +171,7 @@ import {
 	normalizeAgentProjectPath,
 	type RinspaceAgentToolHost,
 } from '@extras/agents/rinspace/RinspaceAgentTools';
+import { AgentCommitScope } from '@extras/agents/rinspace/RinspaceAgentCommitScope';
 
 interface SuccessResponse {
 	ok: true;
@@ -860,4 +861,72 @@ test('marks structured errors and stops the next model dispatch after repeated f
 	set.afterTool({ result: { output: { ok: false, error: { code: 'conflict' } } } } as never);
 	expect(set.beforeModel()).toBeUndefined();
 	expect(set.afterTool({ result: { output: { ok: true, status: 'error', log: 'compile failed' } } } as never).result?.isError).toBe(true);
+});
+
+test.each([
+	['Chinese paragraphs', Array(420).fill('证'.repeat(100)).join('\n')],
+	['one long line', '∑\t"\\🪐'.repeat(23000)],
+	['short lines', 'x\n'.repeat(31000)],
+])('paged read preserves every character within the encoded tool budget: %s', async (_, source) => {
+	liveMainContent = source;
+	const read = tool('read_project_files');
+	let cursor: { path: string; startLine?: number; startColumn?: number } | undefined = { path: 'main.tex' };
+	let joined = '';
+	let pages = 0;
+	while (cursor) {
+		expect(++pages).toBeLessThan(30);
+		const result = await read.execute({ files: [cursor] }, context) as {
+			files: Array<{ numberedContent: string; next?: { path: string; startLine: number; startColumn: number } }>;
+		};
+		expect(new TextEncoder().encode(JSON.stringify(result)).length).toBeLessThanOrEqual(65536);
+		if (pages > 1 && cursor.startColumn === 1) joined += '\n';
+		const chunk = result.files[0].numberedContent.replace(/^\d+ \| /gm, '');
+		expect(chunk).not.toContain('\uFFFD');
+		joined += chunk;
+		cursor = result.files[0].next;
+	}
+	expect(joined).toBe(source);
+	expect(pages).toBeGreaterThan(1);
+});
+
+test('multiple long manuscript files share the same envelope', async () => {
+	liveMainContent = '题'.repeat(11000);
+	const result = await tool('read_project_files').execute({files: [{path:'main.tex'}, {path:'notes.md'}]}, context);
+	expect(new TextEncoder().encode(JSON.stringify(result)).length).toBeLessThanOrEqual(65536);
+	expect(result).toMatchObject({ok: true,files: [{next: {path:'main.tex'}}, {path:'notes.md'}]});
+});
+
+test('undo rechecks live collaborative content and preserves text outside the edit', async () => {
+	const { undoAgentPatch } = await import('@extras/agents/rinspace/RinspaceAgentTools');
+	const onPatch = jest.fn();
+	const patch = createRinspaceAgentTools({ ...host, onPatch }).tools.find(t => t.name === 'apply_project_patch')!;
+	await patch.execute({ path: 'main.tex', expectedSha256: createHash('sha256').update(liveMainContent).digest('hex'),
+		edits: [{ startLine: 1, startColumn: 1, endLine: 1, endColumn: 6, replacement: '你好' }] }, context);
+	expect(onPatch).toHaveBeenCalledTimes(1);
+	const receipt = onPatch.mock.calls[0][0];
+	liveMainContent += '\n我的新段落';
+	await undoAgentPatch(host, receipt);
+	expect(liveMainContent).toBe('Hello 琳\nalpha beta\n我的新段落');
+	liveMainContent = '他人 琳\nalpha beta';
+	await expect(undoAgentPatch(host, receipt)).rejects.toThrow('新修改');
+	expect(liveMainContent).toBe('他人 琳\nalpha beta');
+});
+
+test('scope accepts contiguous writes only, with no earlier, intervening or later manual edits', async () => {
+	const encode = (s: string) => new TextEncoder().encode(s);
+	const hash = (s: string) => createHash('sha256').update(s).digest('hex');
+	const scope = new AgentCommitScope();
+	scope.record('a', hash('1'), hash('2'));
+	scope.record('a', hash('2'), hash('3'));
+	await scope.verify('a', encode('1'), encode('3'));
+	await expect(scope.verify('a', encode('0'), encode('3'))).rejects.toThrow('Git');
+	await expect(scope.verify('a', encode('1'), encode('4'))).rejects.toThrow('Git');
+	await expect(scope.verify('different', null, encode('3'))).rejects.toThrow('Git');
+	scope.record('a', hash('手动'), hash('4'));
+	await expect(scope.verify('a', encode('1'), encode('4'))).rejects.toThrow('Git');
+	scope.clear();
+	scope.record('a', null, hash('内容'));
+	await scope.verify('a', null, encode('内容'));
+	scope.record('b', hash(''), null);
+	await scope.verify('b', encode(''), null);
 });

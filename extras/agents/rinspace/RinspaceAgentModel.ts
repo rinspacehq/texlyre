@@ -61,6 +61,15 @@ function retryableTurnFailure(error: string): AgentModelEvent {
 	};
 }
 
+function modelToolOutput(name: string, value: unknown): unknown {
+	if (name !== 'read_project_files' || !isRinspaceAgentJSONObject(value) || !Array.isArray(value.files)) return value;
+	return { ...value, files: value.files.map(file => {
+		if (!isRinspaceAgentJSONObject(file) || typeof file.numberedContent !== 'string') return file;
+		const { content, ...numbered } = file;
+		return numbered;
+	}) };
+}
+
 function projectMessage(message: AgentMessage): {
 	role: AgentMessage['role'];
 	content: Array<Record<string, unknown>>;
@@ -83,7 +92,7 @@ function projectMessage(message: AgentMessage): {
 						type: part.type,
 						toolCallId: part.toolCallId,
 						toolName: part.toolName,
-						output: part.output,
+						output: modelToolOutput(part.toolName, part.output),
 						...(part.isError ? { isError: true } : {}),
 					};
 				default:
@@ -190,12 +199,19 @@ async function readBoundedResponse(result: Response): Promise<unknown> {
 }
 
 export class RinspaceAgentModel implements AgentModel {
-	constructor(private readonly runId: string) {}
+	constructor(
+		private readonly runId: string,
+		private readonly mode: () => 'ask' | 'plan' | 'edit' = () => 'edit',
+	) {}
 
 	async *stream(request: AgentModelRequest): AsyncIterable<AgentModelEvent> {
 		const session = await loadRinspaceSession(fetch, request.signal);
+		const mode = this.mode();
 		const projectedRequest = {
-			systemPrompt: request.systemPrompt,
+			...(mode === 'edit' ? {} : { readOnly: true }),
+			systemPrompt: mode === 'edit' ? request.systemPrompt :
+				(request.systemPrompt ?? '') + '\n当前只读，不能写入、编译、提交或推送。' +
+				(mode === 'plan' ? '请调查后提供可检查的分步计划，等待作者决定。' : '直接回答问题。'),
 			messages: request.messages.map(projectMessage),
 			tools: request.tools,
 		};
