@@ -329,7 +329,7 @@ const ScopedAgentPanel: React.FC<ScopedProps> = ({
 	};
 	const { prompt, mode: selectedMode, pinned, setPrompt, setMode, setPinned, restoreInputs } = useAgentDraft(scope,
 		fork ? { mode: fork.target && writable ? 'edit' : 'ask', text: fork.prompt, pinned: fork.refs } : undefined);
-	const mode = readOnly ? 'ask' : selectedMode;
+	const mode = readOnly && selectedMode !== 'plan' ? 'ask' : selectedMode;
 	const [plan, setPlan] = useState(() => readPlan(scope));
 	const [preview, setPreview] = useState<AgentPreview>();
 	const [progress, setProgress] = useState<Progress>();
@@ -1039,7 +1039,16 @@ const ScopedAgentPanel: React.FC<ScopedProps> = ({
 		if (work && (readOnly || running || !canSend || prompt.trim())) return;
 		const ceiling = config && taskCeiling(config, budget);
 		if (!controller && config && !ceiling) { setError('请在能力中填写有效的善功上限。'); return; }
-		const draft = local?.text ?? (work ? handoff(work) : prompt);
+		// Parse the command on submission, for both the Send button and Enter.
+		// A follow-up inherits its running tool scope and cannot safely switch it.
+		const planning = !local && !work && /^\s*\/plan(?:\s|$)/i.test(prompt);
+		if (planning && running) {
+			setError('当前任务仍在执行。结束后再发送 /plan，草稿已保留。');
+			return;
+		}
+		const requestMode = planning ? 'plan' : mode;
+		const draft = local?.text ?? (work ? handoff(work) :
+			planning ? prompt.trimStart().slice('/plan'.length).trimStart() : prompt);
 		const refs = local ? [local.ref] : work ? work.refs : editorContext.implicit ? [...pinned, editorContext.implicit] : pinned;
 		if (refs.some(r => r.location?.startsWith('编译版本 '))) {
 			const current = await builds.current().catch(() => false);
@@ -1081,6 +1090,7 @@ const ScopedAgentPanel: React.FC<ScopedProps> = ({
 		}
 		setIndexCleared(false);
 		startPending.current = true;
+		if (planning) setMode('plan');
 		if (work) {
 			executing.current = new PlanRun(work);
 			setProgress({ action: '准备执行', stepIds: [] });
@@ -1138,8 +1148,8 @@ const ScopedAgentPanel: React.FC<ScopedProps> = ({
 					await active.run(input, 'ask');
 					return active.answer();
 				}
-				if (work || mode === 'edit') await active.run(input);
-				else await active.run(input, mode);
+				if (work || requestMode === 'edit') await active.run(input);
+				else await active.run(input, requestMode);
 			} finally {
 				if (mounted.current && generation === taskGeneration.current) {
 					active.parkUnsent?.();
@@ -1277,10 +1287,20 @@ const ScopedAgentPanel: React.FC<ScopedProps> = ({
 			return;
 		}
 		setPrompt(text => {
-			const keep = text.replace(/^\/[a-z]*\s*/i, '').trim();
+			const keep = text.replace(/^\s*\/[a-z]*\s*/i, '').trim();
 			return [action.prompt, keep].filter(Boolean).join('\n');
 		});
 		focusInput();
+	};
+	const submit = (kind: 'steer' | 'queue' = 'steer') => {
+		const command = prompt.trim().toLowerCase();
+		if (!running && /^\/[a-z]*$/.test(command)) {
+			const action = actions.find(item => '/' + item.id === command);
+			if (action) choose(action);
+			else showActions(true);
+			return;
+		}
+		void start(kind);
 	};
 	useLayoutEffect(() => {
 		if (!invocation || invocation === lastInvocation.current) return;
@@ -1562,8 +1582,9 @@ const ScopedAgentPanel: React.FC<ScopedProps> = ({
 						<div className="lin-compose-tools">
 							<select aria-label="琳的工作方式" value={mode} disabled={readOnly || running || !!approval}
 								onChange={e => setMode(e.target.value as typeof mode)}>
-								<option value="ask">提问 · 只读</option><option value="plan">规划 · 只读</option>
-								<option value="edit">编辑</option>
+								<option value="edit" disabled={readOnly}>Agent</option>
+								<option value="ask">Ask · 只读</option>
+								{mode === 'plan' && <option value="plan">Plan · 只读</option>}
 							</select>
 							<button type="button" aria-expanded={actionsOpen} aria-keyshortcuts="Control+Alt+I Meta+Alt+I"
 								disabled={running || Boolean(approval) || restoring} onClick={() => showActions(!actionsOpen)}>命令</button>
@@ -1636,13 +1657,7 @@ const ScopedAgentPanel: React.FC<ScopedProps> = ({
 									event.nativeEvent.keyCode !== 229
 								) {
 									event.preventDefault();
-									if (!running && /^\/[a-z]*$/i.test(prompt)) {
-										const action = actions.find(a => '/' + a.id === prompt.toLowerCase());
-										if (action) choose(action);
-										else showActions(true);
-										return;
-									}
-									void start(event.altKey ? 'queue' : 'steer');
+									submit(event.altKey ? 'queue' : 'steer');
 								}
 							}}
 							aria-label="给琳的消息" onFocus={() => editorContext.refresh.current()}
@@ -1659,7 +1674,7 @@ const ScopedAgentPanel: React.FC<ScopedProps> = ({
 								停止
 							</button>
 						) : (
-							<button key='send' type='button' className='button primary' onClick={() => void start()} disabled={!canSend || !prompt.trim()}>
+							<button key='send' type='button' className='button primary' onClick={() => submit()} disabled={!canSend || !prompt.trim()}>
 								发送
 							</button>
 						)}

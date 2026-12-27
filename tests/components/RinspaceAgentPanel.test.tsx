@@ -534,11 +534,11 @@ test('preserves unsent text across refresh, isolates projects, and does not subm
 	const composer = () => screen.getByLabelText('给琳的消息');
 	await waitFor(() => expect(composer()).toBeEnabled());
 	fireEvent.change(composer(), { target: { value: '下一章先补引理' } });
-	fireEvent.change(screen.getByLabelText('琳的工作方式'), { target: { value: 'plan' } });
+	fireEvent.change(screen.getByLabelText('琳的工作方式'), { target: { value: 'ask' } });
 	first.unmount();
 	const second = render(<RinspaceAgentPanel context={context} projectId='one' />);
 	expect(composer()).toHaveValue('下一章先补引理');
-	expect(screen.getByLabelText('琳的工作方式')).toHaveValue('plan');
+	expect(screen.getByLabelText('琳的工作方式')).toHaveValue('ask');
 	second.rerender(<RinspaceAgentPanel context={context} projectId='two' />);
 	expect(composer()).toHaveValue('');
 	second.rerender(<RinspaceAgentPanel context={{...context,identity:{...context.identity,actorId:'another'}}} projectId='one' />);
@@ -693,6 +693,43 @@ test('commands fill a draft without auto-submitting or erasing a prior requireme
 	expect(field).toHaveValue('/plan');
 	fireEvent.compositionEnd(field);
 	fireEvent.keyDown(field, { key: 'Enter' });
+	expect(screen.getByLabelText('琳的工作方式')).toHaveValue('plan');
+	expect(mockCreate).not.toHaveBeenCalled();
+});
+
+test.each(['button', 'enter'])('routes /plan plus a request to read-only planning via %s', async submit => {
+	sessionStorage.clear();
+	const controller = {
+		runId: 'run-plan', run: jest.fn(async () => undefined),
+		abort: jest.fn(), subscribe: jest.fn(() => jest.fn()),
+	};
+	mockCreate.mockResolvedValue(controller);
+	render(<RinspaceAgentPanel context={context} projectId={'plan-' + submit} />);
+	const field = screen.getByLabelText('给琳的消息');
+	await waitFor(() => expect(field).toBeEnabled());
+	const picker = screen.getByLabelText('琳的工作方式') as HTMLSelectElement;
+	expect(Array.from(picker.options, item => item.value)).toEqual(['edit', 'ask']);
+	fireEvent.change(field, { target: { value: '  /plan  检查第三章\n保留符号' } });
+	if (submit === 'button') fireEvent.click(screen.getByRole('button', { name: '发送' }));
+	else fireEvent.keyDown(field, { key: 'Enter', keyCode: 13 });
+	await waitFor(() => expect(controller.run).toHaveBeenCalledWith('检查第三章\n保留符号', 'plan'));
+	expect(controller.run).toHaveBeenCalledTimes(1);
+	expect(picker).toHaveValue('plan');
+});
+
+test('the bare /plan button opens a draft and restores its read-only scope after refresh', async () => {
+	sessionStorage.clear();
+	const first = render(<RinspaceAgentPanel context={context} projectId="bare-plan" />);
+	const field = screen.getByLabelText('给琳的消息');
+	await waitFor(() => expect(field).toBeEnabled());
+	fireEvent.change(field, { target: { value: '/plan' } });
+	fireEvent.click(screen.getByRole('button', { name: '发送' }));
+	expect(screen.getByLabelText('琳的工作方式')).toHaveValue('plan');
+	const draft = (field as HTMLTextAreaElement).value;
+	expect(draft).toContain('计划');
+	first.unmount();
+	render(<RinspaceAgentPanel context={context} projectId="bare-plan" />);
+	expect(screen.getByLabelText('给琳的消息')).toHaveValue(draft);
 	expect(screen.getByLabelText('琳的工作方式')).toHaveValue('plan');
 	expect(mockCreate).not.toHaveBeenCalled();
 });
