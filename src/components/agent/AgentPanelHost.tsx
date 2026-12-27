@@ -48,6 +48,7 @@ const AgentPanelHost: React.FC<AgentPanelHostProps> = ({
 		open: boolean;
 		opened: boolean;
 	} | null>(null);
+	const [invocation, invoke] = useState<{ key: string; command: string }>();
 	const current = visibility?.panelKey === panelKey ? visibility : null;
 	const open =
 		current?.open ??
@@ -79,6 +80,21 @@ const AgentPanelHost: React.FC<AgentPanelHostProps> = ({
 		});
 	}, [openOnProjectLoad, plugin, registerProperty]);
 
+	useEffect(() => {
+		if (!plugin?.keyboardCommand) return;
+		const keydown = (event: KeyboardEvent) => {
+			if (event.isComposing || event.repeat || event.keyCode === 229 || event.defaultPrevented ||
+				(event.target instanceof Element && event.target.closest('dialog,[aria-modal="true"],input[type="password"]'))) return;
+			const command = plugin.keyboardCommand?.(event);
+			if (!command) return;
+			event.preventDefault();
+			setOpen(true);
+			invoke({ key: panelKey, command });
+		};
+		document.addEventListener('keydown', keydown);
+		return () => document.removeEventListener('keydown', keydown);
+	}, [plugin, panelKey, setOpen]);
+
 	if (!plugin) return null;
 	const Panel = plugin.renderPanel;
 	return (
@@ -102,6 +118,7 @@ const AgentPanelHost: React.FC<AgentPanelHostProps> = ({
 					>
 						<Panel
 							key={panelKey}
+							invocation={invocation?.key === panelKey ? invocation : undefined}
 							context={context}
 							projectId={projectId}
 							collapsed={!open}

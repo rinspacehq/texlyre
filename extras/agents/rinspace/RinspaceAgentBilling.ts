@@ -7,6 +7,8 @@ export interface RinspaceAgentBillingAmounts {
 }
 
 export interface RinspaceAgentBillingTurn extends RinspaceAgentBillingAmounts {
+	reservedSg?: string;
+	releasedSg?: string;
 	iteration: number;
 	operationId: string;
 	requestId: string;
@@ -78,7 +80,12 @@ export function validateRinspaceAgentBilling(value: unknown): RinspaceAgentBilli
 		const inputTokens = count(turn.inputTokens);
 		const cachedInputTokens = count(turn.cachedInputTokens);
 		if (cachedInputTokens > inputTokens) throw new Error('Agent bill tokens are invalid');
-		return { ...amounts(turn), iteration, operationId, requestId: label(turn.requestId), receiptSha256: turn.receiptSha256,
+		const cost = amounts(turn);
+		const hold = turn.reservedSg === undefined && turn.releasedSg === undefined ? undefined :
+			{ reservedSg: decimal(turn.reservedSg), releasedSg: decimal(turn.releasedSg) };
+		if (hold && BigInt(hold.reservedSg) !== BigInt(cost.goodnessChargedSg) + BigInt(hold.releasedSg))
+			throw new Error('Agent bill reservation is inconsistent');
+		return { ...cost, ...hold, iteration, operationId, requestId: label(turn.requestId), receiptSha256: turn.receiptSha256,
 			inputTokens, cachedInputTokens, outputTokens: count(turn.outputTokens) };
 	});
 	const total = amounts(bill);

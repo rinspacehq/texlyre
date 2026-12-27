@@ -32,7 +32,9 @@ const collect = async (model: RinspaceAgentModel, signal?: AbortSignal) => {
 beforeEach(() => {
 	jest.clearAllMocks();
 	jest.mocked(crypto.subtle.digest).mockImplementation(
-		webcrypto.subtle.digest.bind(webcrypto.subtle),
+		(algorithm, data) => webcrypto.subtle.digest(algorithm, ArrayBuffer.isView(data)
+			? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+			: new Uint8Array(data)),
 	);
 	jest.mocked(loadRinspaceSession).mockResolvedValue({
 		status: 'authenticated',
@@ -257,7 +259,7 @@ test('rejects declared and actual oversized responses plus malformed JSON', asyn
 });
 
 test('surfaces policy failures and marks temporary failures for an idempotent retry', async () => {
-	for (const [status, body, message] of [
+	const errors = [
 		[401, '{"code":"UNAUTHENTICATED"}', '登录状态已失效，请重新登录。'],
 		[402, '{}', '琳任务执行失败 (402)'],
 		[429, '{"code":"POLICY_LIMIT"}', '本次任务已达到使用上限，请检查琳的使用策略。'],
@@ -265,14 +267,14 @@ test('surfaces policy failures and marks temporary failures for an idempotent re
 		[429, '{"code":"DAILY_LIMIT"}', '今日琳的使用额度已用完，请明天再试。'],
 		[429, '{"code":"TASK_BUDGET_LIMIT"}', '本次任务的善功预算已用完，请开始新任务。'],
 		[422, '{"code":"CONTEXT_LIMIT"}', '本次任务的上下文已满，请新建任务继续。'],
-		[422, '{"code":"SEARCH_REPEATED"}', '连续三轮搜索结果相同，琳已暂停。请指定文件或换个关键词。'],
-	] as const) {
+	] as const;
+	for (const [status, body, message] of errors) {
 		(fetch as jest.Mock).mockResolvedValueOnce(response(body, status));
 		await expect(collect(new RinspaceAgentModel('run-1'))).rejects.toThrow(
 			message,
 		);
 	}
-	expect(fetch).toHaveBeenCalledTimes(8);
+	expect(fetch).toHaveBeenCalledTimes(errors.length);
 
 	(fetch as jest.Mock).mockResolvedValueOnce(response('{}', 503));
 	await expect(collect(new RinspaceAgentModel('run-1'))).resolves.toEqual([
@@ -308,7 +310,7 @@ test('surfaces policy failures and marks temporary failures for an idempotent re
 			errorRetryable: true,
 		},
 	]);
-	expect(fetch).toHaveBeenCalledTimes(11);
+	expect(fetch).toHaveBeenCalledTimes(errors.length + 3);
 });
 
 
@@ -322,7 +324,7 @@ test('accepts a long Unicode reply and preserves it in the next turn history', a
 	const events = await collect(model);
 	expect(events[0]).toEqual({ type: 'text-delta', text });
 	for await (const _event of model.stream({
-		messages: [{ role: 'assistant', content: [{ type: 'text', text }] }], tools: [],
+		messages: [{ id: 'long', createdAt: 1, role: 'assistant', content: [{ type: 'text', text }] }], tools: [],
 	})) { /* consume the validated response */ }
 	const body = JSON.parse((fetch as jest.Mock).mock.calls[1][1].body as string);
 	expect(body.messages).toEqual([{ role: 'assistant', content: [{ type: 'text', text }] }]);
@@ -344,4 +346,139 @@ test('read-only requests retain edit history and deduplicate numbered read outpu
 	expect(req.readOnly).toBe(true);
 	expect(req.messages[0].content[0].toolName).toBe('apply_project_patch');
 	expect(req.messages[0].content[1].output.files[0]).toEqual({numberedContent: '1 | 文字'});
+});
+
+test('keeps project hints stable across retries and leaves a full user instruction intact', async () => {
+	const workspace = jest.fn(async () => '{"active":"chapters/intro.md"}');
+	const model = new RinspaceAgentModel('run', () => 'edit', workspace);
+	(fetch as jest.Mock).mockResolvedValue(response(JSON.stringify({
+		text: '完成', finishReason: 'stop', requestId: 'r',
+		usage: { inputTokens: 8, outputTokens: 3, cacheReadTokens: 0, cacheWriteTokens: 0 },
+	})));
+	const user = (id: string, text: string) => ({ id, role: 'user' as const, createdAt: 1, content: [{ type: 'text' as const, text }] });
+	const first = user('u1', '直接修改证明');
+	for (const messages of [[first], [first], [first, user('u2', 'x'.repeat(65536))]]) {
+		for await (const _ of model.stream({ messages, tools: [] })) { /* collect requests */ }
+	}
+	const [a, b, c] = (fetch as jest.Mock).mock.calls.map(([, options]) => JSON.parse(options.body));
+	expect(a).toEqual(b);
+	expect(a.messages[0].content.at(-1).text).toContain('chapters/intro.md');
+	expect(first.content).toHaveLength(1);
+	expect(c.messages[1].content).toEqual(user('u2', 'x'.repeat(65536)).content);
+	expect(workspace).toHaveBeenCalledTimes(2);
+});
+
+test.each([
+	[200, 'confirmed'], [401, 'rejected'], [402, 'rejected'], [422, 'rejected'],
+	[429, 'rejected'], [409, 'unknown'], [503, 'unknown'], [0, 'unknown'],
+] as const)('reports delivery only with matching evidence for HTTP %i', async (status, state) => {
+	const delivered = jest.fn();
+	const model = new RinspaceAgentModel('run-1', () => 'edit', undefined, delivered);
+	if (!status) (fetch as jest.Mock).mockRejectedValue(new TypeError('offline'));
+	else (fetch as jest.Mock).mockResolvedValue(response(JSON.stringify({
+		text: '收到', finishReason: 'stop', requestId: 'receipt',
+		usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 },
+	}), status));
+	const run = async () => {
+		for await (const _ of model.stream({
+			messages: [{ id: 'u2', createdAt: 1, role: 'user', content: [{ type: 'text', text: '保留公式' }] }], tools: [],
+		})) { /* drain response */ }
+	};
+	if (status >= 400 && status < 500) await expect(run()).rejects.toThrow();
+	else await run();
+	const request = JSON.parse((fetch as jest.Mock).mock.calls[0][1].body);
+	expect(delivered.mock.calls.map(([v]) => v)).toEqual([
+		{ type: 'prepare', id: 'u2' },
+		{ type: 'dispatch', id: 'u2', operationId: request.operationKey },
+		...(state === 'unknown' ? [] : [{ type: state, id: 'u2' }]),
+	]);
+});
+
+test('recovers a confirmed reply without posting the turn a second time', async () => {
+	const recover = jest.fn(async () => ({
+		text: '已核对', finishReason: 'stop' as const, requestId: 'receipt',
+		usage: { inputTokens: 10, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0 },
+	}));
+	const model = new RinspaceAgentModel('run', undefined, undefined, undefined, undefined, recover);
+	(fetch as jest.Mock).mockRejectedValueOnce(new TypeError('response lost'));
+	await collect(model);
+	expect(recover).not.toHaveBeenCalled();
+	const events = await collect(model);
+	const key = JSON.parse((fetch as jest.Mock).mock.calls[0][1].body).operationKey;
+	expect(recover).toHaveBeenCalledWith(key, undefined);
+	expect(fetch).toHaveBeenCalledTimes(1);
+	expect(events[0]).toEqual({ type: 'text-delta', text: '已核对' });
+	expect(events.at(-1)).toMatchObject({ reason: 'stop', requestId: 'receipt' });
+});
+
+test('does not post again if the pending operation cannot be checked', async () => {
+	const model = new RinspaceAgentModel('run', undefined, undefined, undefined, undefined,
+		async () => { throw new Error('receipt lookup offline'); });
+	(fetch as jest.Mock).mockResolvedValueOnce(response('{}', 503));
+	await collect(model);
+	await expect(collect(model)).rejects.toThrow('receipt lookup offline');
+	expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+test('removing an attachment and the project outline affects only future instructions, not pending retries', async () => {
+	const { withReferences, referenceKey } = await import('@extras/agents/rinspace/RinspaceAgentPrompt');
+	const policy = { exclusions: new Set<string>(), outline: true };
+	const model = new RinspaceAgentModel('run-1', () => 'ask', async () => 'current-outline',
+		undefined, undefined, undefined, policy);
+	const ref = { path: 'a.md', text: 'sensitive excerpt' };
+	const message = (id: string, text: string) => ({ id, createdAt: 1, role: 'user' as const,
+		content: [{ type: 'text' as const, text }] });
+	const first = message('1', withReferences('检查', [ref]));
+	(fetch as jest.Mock).mockResolvedValue(response(JSON.stringify({
+		text: '已核对', finishReason: 'stop', requestId: 'receipt-1',
+		usage: { inputTokens: 2, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 },
+	})));
+	const send = async (messages: ReturnType<typeof message>[]) => {
+		for await (const _ of model.stream({ messages, tools: [] })) { /* drain */ }
+		return (fetch as jest.Mock).mock.calls.at(-1)[1].body as string;
+	};
+	const initial = await send([first]);
+	expect(initial).toContain('sensitive excerpt');
+	expect(initial).toContain('current-outline');
+	policy.exclusions.add(referenceKey(ref));
+	policy.outline = false;
+	expect(await send([first])).toEqual(initial);
+	const next = await send([first, message('2', '继续')]);
+	expect(next).not.toContain('sensitive excerpt');
+	expect(next).not.toContain('current-outline');
+	expect(next).toContain('检查');
+	expect(first.content[0].text).toContain('sensitive excerpt');
+});
+
+test('a temporary throttle respects retry-after, can be cancelled and does not start a second request', async () => {
+	const limited = response('{"code":"RATE_LIMITED"}', 429);
+	jest.mocked(limited.headers.get).mockImplementation(key => key === 'Retry-After' ? '15' : null);
+	(fetch as jest.Mock).mockResolvedValueOnce(limited);
+	const model = new RinspaceAgentModel('run-1');
+	await expect(collect(model)).resolves.toMatchObject([{ type: 'finish', reason: 'error', errorRetryable: true }]);
+	const controller = new AbortController();
+	const pending = collect(model, controller.signal);
+	await new Promise(resolve => setTimeout(resolve, 20));
+	controller.abort();
+	await expect(pending).rejects.toThrow();
+	expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+test('a confirmed quota denial cannot be made retryable by an intermediate retry header', async () => {
+	for (const code of ['DAILY_LIMIT', 'POLICY_LIMIT', 'TASK_BUDGET_LIMIT']) {
+		const limited = response(JSON.stringify({ code }), 429);
+		jest.mocked(limited.headers.get).mockImplementation(key => key === 'Retry-After' ? '1' : null);
+		(fetch as jest.Mock).mockResolvedValueOnce(limited);
+		await expect(collect(new RinspaceAgentModel('run-1'))).rejects.toThrow();
+	}
+	expect(fetch).toHaveBeenCalledTimes(3);
+});
+
+
+test('blocks a restored controller after an account switch before reading the project or sending text',async()=>{
+	const outline=jest.fn(async()=>'synthetic');
+	const model=new RinspaceAgentModel('run',()=> 'ask',outline,undefined,undefined,undefined,undefined,undefined,undefined,'actor-2');
+	await expect(collect(model)).rejects.toThrow('登录账号已切换');
+	expect(outline).not.toHaveBeenCalled();
+	expect(fetch).not.toHaveBeenCalled();
 });

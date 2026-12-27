@@ -2,6 +2,7 @@
 import type React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { editorViewCtx, serializerCtx, type Editor } from '@milkdown/kit/core';
+import { markdownSelection } from './markdownSelection';
 import { limitSectionDepth } from './authorHeadings';
 import { createHeadingInputRule } from '@rinspacehq/markdown-writer';
 import '@milkdown/crepe/theme/common/style.css';
@@ -210,17 +211,8 @@ const MilkdownDocumentViewer: React.FC<ViewerProps> = ({
 				{
 					element: editor.action(ctx => ctx.get(editorViewCtx).dom),
 					focus: () => editor.action(ctx => ctx.get(editorViewCtx).focus()),
-					selection: () => editor.action(ctx => {
-						const { doc, selection } = ctx.get(editorViewCtx).state;
-						if (selection.empty) return;
-						const fragment = selection.content().content;
-						const text = ctx.get(serializerCtx)(doc.type.create(null, fragment)).trimEnd();
-						if (!text) return;
-						const start = selection.$from.index(0) + 1;
-						// A top-level boundary lies just after the last selected block.
-						const end = Math.max(start, selection.$to.index(0) + (selection.$to.depth === 0 ? 0 : 1));
-						return { text, location: start === end ? '第 ' + start + ' 段' : '第 ' + start + '–' + end + ' 段' };
-					}),
+					selection: () => editor.action(ctx =>
+						markdownSelection(ctx.get(editorViewCtx).state, ctx.get(serializerCtx))),
 					flush: () => { flush?.(); },
 					read: () => {
 						let current = '';

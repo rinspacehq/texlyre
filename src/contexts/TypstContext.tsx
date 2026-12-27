@@ -101,8 +101,17 @@ export const TypstProvider: React.FC<TypstProviderProps> = ({ children }) => {
 		mainFileName: string,
 		format: TypstOutputFormat = currentFormat,
 		pdfOptions?: TypstPdfOptions,
+		options?: { signal?: AbortSignal; allowRemoteUrls?: false },
 	): Promise<void> => {
+		if (options?.signal?.aborted) return;
 		const requestId = ++requestRef.current;
+		const cancel = () => {
+			if (requestId !== requestRef.current) return;
+			stopCompilation(true);
+		};
+		const detach = () => options?.signal?.removeEventListener('abort', cancel);
+		options?.signal?.addEventListener('abort', cancel, { once: true });
+		const permitUrls = previewAllowRemoteUrls && options?.allowRemoteUrls !== false;
 		setCompileGeneration(requestId);
 		setCompileError(null);
 
@@ -110,14 +119,16 @@ export const TypstProvider: React.FC<TypstProviderProps> = ({ children }) => {
 			mainFileName,
 			format,
 			pdfOptions,
-			allowRemoteUrls: previewAllowRemoteUrls,
+			allowRemoteUrls: permitUrls,
 		});
 
 		if (!typstService.isReady()) {
 			setIsInitializing(true);
 			try {
 				await typstService.initialize();
+				if (requestId !== requestRef.current) { detach(); return; }
 			} catch (error) {
+				detach();
 				if (requestId !== requestRef.current) return;
 				const message =
 					error instanceof Error ? error.message : t('Unknown error');
@@ -140,7 +151,7 @@ export const TypstProvider: React.FC<TypstProviderProps> = ({ children }) => {
 				fileTree,
 				format,
 				pdfOptions,
-				{ allowRemoteUrls: previewAllowRemoteUrls },
+				{ allowRemoteUrls: permitUrls },
 			);
 
 			if (requestId !== requestRef.current) return;
@@ -184,7 +195,7 @@ export const TypstProvider: React.FC<TypstProviderProps> = ({ children }) => {
 					if (!result.canvas) break;
 					{
 						const source = createTypstPagedPreviewSource(result.canvas, {
-							allowRemoteUrls: previewAllowRemoteUrls,
+							allowRemoteUrls: permitUrls,
 						});
 						startTransition(() => {
 							setCompiledCanvas(result.canvas!);
@@ -239,6 +250,7 @@ export const TypstProvider: React.FC<TypstProviderProps> = ({ children }) => {
 			setLogIndicator('error');
 			popoutViewerService.sendCompileResult(-1, message);
 		} finally {
+			detach();
 			if (requestId === requestRef.current) setIsCompiling(false);
 		}
 	};
@@ -261,8 +273,9 @@ export const TypstProvider: React.FC<TypstProviderProps> = ({ children }) => {
 		}
 	}, [getSetting, hasAutoCompiled]);
 
-	const stopCompilation = () => {
-		if (!isCompiling) return;
+	const stopCompilation = (owned = false) => {
+		if (!owned && !isCompiling && !isInitializing) return;
+		setIsInitializing(false);
 		requestRef.current += 1;
 		typstService.stopCompilation();
 		setIsCompiling(false);

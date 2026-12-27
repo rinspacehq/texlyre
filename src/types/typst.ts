@@ -40,6 +40,7 @@ export interface TypstContextType {
 		mainFileName: string,
 		format?: TypstOutputFormat,
 		pdfOptions?: TypstPdfOptions,
+		options?: { signal?: AbortSignal; allowRemoteUrls?: false },
 	) => Promise<void>;
 	stopCompilation: () => void;
 	toggleOutputView: () => void;

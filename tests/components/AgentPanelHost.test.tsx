@@ -80,12 +80,13 @@ beforeEach(() => {
 	const Panel: AgentPlugin['renderPanel'] = ({
 		context,
 		projectId,
+		invocation,
 		collapsed,
 		onCollapsedChange,
 	}) => {
 		const [instance] = useState(() => ++nextInstance);
 		return (
-			<div data-testid='agent-panel' data-instance={instance}>
+			<div data-testid='agent-panel' data-instance={instance} data-command={invocation?.command}>
 				{context.mode}:{projectId}
 				<button type='button' onClick={() => onCollapsedChange?.(!collapsed)}>
 					panel-collapse
@@ -204,4 +205,19 @@ test('does not alias ownership tuples containing delimiters', () => {
 		/>,
 	);
 	expect(screen.getByTestId('agent-panel').dataset.instance).not.toBe(before);
+});
+
+test('lazy keyboard invocation stays inside its own panel key and ignores composition and repeats', () => {
+	const [plugin] = mockGetAvailableAgents();
+	mockGetAvailableAgents.mockReturnValue([{ ...plugin, openPanelOnProjectLoad: false,
+		keyboardCommand: (e: KeyboardEvent) => e.ctrlKey && e.altKey && e.code === 'KeyI' ? 'actions' : undefined }]);
+	const { rerender } = render(<AgentPanelHost context={managedContext()} projectId='one' />);
+	const key = { code: 'KeyI', ctrlKey: true, altKey: true };
+	fireEvent.keyDown(document, { ...key, isComposing: true });
+	fireEvent.keyDown(document, { ...key, repeat: true });
+	expect(screen.queryByTestId('agent-panel')).toBeNull();
+	fireEvent.keyDown(document, key);
+	expect(screen.getByTestId('agent-panel')).toHaveAttribute('data-command', 'actions');
+	rerender(<AgentPanelHost context={managedContext()} projectId='two' />);
+	expect(screen.queryByTestId('agent-panel')).toBeNull();
 });

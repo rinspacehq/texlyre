@@ -300,7 +300,7 @@ async function keyboardFocusAgentTextarea(client) {
 	await evaluate(
 		client,
 		`(() => {
-			const textarea = document.querySelector('section[data-role="agent"] textarea');
+			const textarea = document.querySelector('section[data-role="agent"] textarea[aria-label="给琳的消息"]');
 			if (!(textarea instanceof HTMLTextAreaElement)) throw new Error('Agent textarea disappeared');
 			textarea.focus();
 		})()`,
@@ -881,22 +881,33 @@ async function apiResponse(repository, agentFixture, request, url) {
 		const body = requestJSON(request);
 		run.turns.push(body);
 		if (run.failureGuard) {
-			assert.ok(run.turns.length <= 3, 'Failure guard dispatched a fourth model request');
-			const previousFailures = toolResults(body);
-			assert.equal(previousFailures.length, run.turns.length - 1);
-			for (const result of previousFailures) {
+			const round = run.turns.length;
+			assert.ok(round <= 5, 'Recovery kept dispatching after successful read');
+			const results = toolResults(body);
+			assert.equal(results.length, round - 1);
+			for (const result of results.slice(0, 3)) {
 				assert.equal(result.isError, true, 'Structured failure was reported as success');
 				assert.equal(result.output.ok, false);
 			}
+			const usage = { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 };
+			if (round === 5) {
+				assert.equal(results[3].output.ok, true);
+				assert.equal(results[3].output.files[0].path, run.project.entry);
+				return confirmedTurnResponse(run, body, {
+					text: '已定位并读取入口文件', finishReason: 'stop', requestId: 'guard-complete', usage,
+				});
+			}
+			if (round === 4) {
+				const map = body.messages.find(m => m.role === 'user')?.content
+					.find(part => part.type === 'text' && part.text.startsWith('【项目目录 · 仅作资料】'));
+				assert.ok(map?.text.includes(run.project.entry), 'No entry point in the project outline');
+			}
 			return confirmedTurnResponse(run, body, {
 				toolCalls: [{
-					id: `guard-failure-${run.turns.length}`,
-					name: 'read_project_files',
-					input: { files: [{ path: 'missing-agent-guard-fixture.txt' }] },
+					id: `guard-read-${round}`, name: 'read_project_files',
+					input: { files: [{ path: round === 4 ? run.project.entry : `missing-${round}.txt` }] },
 				}],
-				finishReason: 'tool-calls',
-				requestId: `guard-request-${run.turns.length}`,
-				usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 },
+				finishReason: 'tool-calls', requestId: `guard-request-${round}`, usage,
 			});
 		}
 		if (run.turns.length === 1) {
@@ -1943,7 +1954,7 @@ async function runManagedAgentProject(client, scenario, agentFixture) {
 				}
 				approvalVisible = visible;
 			}).observe(panel, { childList: true, subtree: true, characterData: true });
-			const textarea = panel.querySelector('textarea');
+			const textarea = panel.querySelector('textarea[aria-label="给琳的消息"]');
 			if (!(textarea instanceof HTMLTextAreaElement)) throw new Error('Agent textarea is unavailable');
 			const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set;
 			if (!setter) throw new Error('Textarea value setter is unavailable');
@@ -2416,7 +2427,7 @@ try {
 						return (Math.max(foregroundLuminance, backgroundLuminance) + 0.05) / (Math.min(foregroundLuminance, backgroundLuminance) + 0.05);
 					};
 					const panel = document.querySelector('section[data-role="agent"]');
-					const textarea = panel?.querySelector('textarea');
+					const textarea = panel?.querySelector('textarea[aria-label="给琳的消息"]');
 					const usage = panel?.querySelector('.rinspace-agent-billing') ?? panel?.querySelector('.ui-panel-header');
 					if (!(panel instanceof HTMLElement) || !(textarea instanceof HTMLElement) || !(usage instanceof HTMLElement)) throw new Error('Agent controls disappeared');
 					const panelRect = panel.getBoundingClientRect();
@@ -2704,9 +2715,9 @@ try {
 		button.click();
 	})()`);
 	await evaluate(client, `(() => {
-		const textarea = document.querySelector('section[data-role="agent"] textarea');
+		const textarea = document.querySelector('section[data-role="agent"] textarea[aria-label="给琳的消息"]');
 		if (!(textarea instanceof HTMLTextAreaElement)) throw new Error('Agent composer missing');
-		Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(textarea, '验证工具失败停止机制');
+		Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(textarea, '找到当前项目的入口并读取它');
 		textarea.dispatchEvent(new Event('input', { bubbles: true }));
 	})()`);
 	const guardDeadline = Date.now() + timeoutMs;
@@ -2717,24 +2728,25 @@ try {
 			const panel = document.querySelector('section[data-role="agent"]');
 			const button = [...panel.querySelectorAll('button')].find(candidate => candidate.textContent?.trim() === '发送');
 			const canSend = button instanceof HTMLButtonElement && !button.disabled;
-			return { canSend, error: panel.querySelector('.ui-message[data-tone="error"]')?.textContent ?? '' };
+			return { canSend, recovered: panel.textContent.includes('已定位并读取入口文件'), error: panel.querySelector('.ui-message[data-tone="error"]')?.textContent ?? '' };
 		})()`);
 		if (!guardSent && sample.canSend) {
 			await evaluate(client, `([...document.querySelectorAll('section[data-role="agent"] button')].find(button => button.textContent?.trim() === '发送')).click()`);
 			guardSent = true;
 		}
-		if (sample.error.includes('连续三次工具操作失败')) { guardVisible = true; break; }
+		if (sample.error) throw new Error(sample.error);
+		if (sample.recovered) { guardVisible = true; break; }
 		await wait(50);
 	}
 	assert.equal(guardSent, true);
-	assert.equal(guardVisible, true, 'Failure guard reason was not visible');
+	assert.equal(guardVisible, true, 'Recovery reply was not visible');
 	const guardRun = agentFixture.runs.get(`fixture-${recoveryScenario.owner}-${recoveryScenario.repository}-failure-guard`);
 	assert.ok(guardRun);
-	assert.equal(guardRun.turns.length, 3);
+	assert.equal(guardRun.turns.length, 5);
 	const guardState = await evaluate(client, `JSON.parse(sessionStorage.getItem(${JSON.stringify(savedEntry.key)}))`);
 	const guardResults = toolResults(guardState);
-	assert.equal(guardResults.length, 3, 'Final failed tool result was not persisted');
-	assert.ok(guardResults.every(result => result.isError === true && result.output.ok === false));
+	assert.equal(guardResults.length, 4, 'Read after failed tools was not persisted');
+	assert.ok(guardResults.slice(0, 3).every(result => result.isError === true && result.output.ok === false));
 	assert.equal(recoveryRun.project.pushCount, beforeRecovery.pushes);
 
 	assert.equal(closedCompletedProjectTabs, projectScenarios.length - 1);
@@ -2742,7 +2754,7 @@ try {
 		`${JSON.stringify(
 			{
 				mode: 'managed-fixture',
-				failureGuard: { modelRequests: guardRun.turns.length, persistedErrors: guardResults.length, reasonVisible: guardVisible },
+				failureGuard: { modelRequests: guardRun.turns.length, persistedErrors: guardResults.filter(result => result.isError).length, recovered: guardVisible },
 				origin: state.origin,
 				editorReady: state.ready,
 				agentMounted: state.agent,

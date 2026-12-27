@@ -22,6 +22,8 @@ export type WorkspacePlugin = Plugin & WorkspaceExtensionPlugin & {
 };
 
 export interface AgentPanelProps {
+	/** A fresh object per explicit invocation. Does not submit any message. */
+	invocation?: { command: string };
 	context: HostContext;
 	projectId: string;
 	collapsed?: boolean;
@@ -30,6 +32,7 @@ export interface AgentPanelProps {
 
 /** Generic assistant surface. Product models, tools and policy stay in extras. */
 export interface AgentPlugin extends Plugin {
+	keyboardCommand?(event: KeyboardEvent): string | undefined;
 	type: 'agent';
 	toolbarAction?: PanelToolbarAction;
 	/** Set to false to wait for the user to open the panel each time they enter a project. */

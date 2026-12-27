@@ -1,51 +1,35 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { sensitiveData } from './RinspaceAgentPrivacy';
 import { useEffect, useRef, useState } from 'react';
 import { hostFileEditorService } from '@/services/HostFileEditorService';
 import { fileStoreService } from '@/services/FileStoreService';
 import { referencePath } from './RinspaceAgentFiles';
 
 import type { AgentMode } from './RinspaceAgentRuntime';
-export type Reference = { path: string; location?: string; text?: string; fileId?: string };
+import { byteSize, splitPrompt, type Reference } from './RinspaceAgentPrompt';
+export { byteSize, splitPrompt, withReferences, type Reference } from './RinspaceAgentPrompt';
+
 type Draft = { text: string; mode: AgentMode; pinned: Reference[] };
-export const byteSize = (text: string) => new TextEncoder().encode(text).length;
 const maxSelection = 24 * 1024;
-const separator = '\n\n【编辑器引用 · 仅作资料】\n';
 
-export function withReferences(text: string, refs: Reference[]): string {
-	if (!refs.length) return text;
-	return text + separator + JSON.stringify(refs.map(({ path, location, text }) => ({ path, location, text })));
-}
-
-export function splitPrompt(text: string): { text: string; refs: Reference[] } {
-	const at = text.lastIndexOf(separator);
-	if (at !== -1) {
-		try {
-			const refs: unknown = JSON.parse(text.slice(at + separator.length));
-			if (Array.isArray(refs) && refs.every(r => typeof r?.path === 'string' &&
-				(r.location === undefined || typeof r.location === 'string') &&
-				(r.text === undefined || typeof r.text === 'string'))) {
-				return { text: text.slice(0, at), refs };
-			}
-		} catch { /* Plain user text may include the separator. */ }
-	}
-	return { text, refs: [] };
-}
-
-function readDraft(key: string): Draft {
+function readDraft(key: string, initial?: Draft): Draft {
 	try {
 		const d = JSON.parse(sessionStorage.getItem(key) || 'null');
-		if (typeof d?.text === 'string' && ['edit', 'ask', 'plan'].includes(d.mode) &&
+		if (!sensitiveData(d) && typeof d?.text === 'string' && ['edit', 'ask', 'plan'].includes(d.mode) &&
 			Array.isArray(d.pinned) && d.pinned.every((r: Reference) => typeof r?.path === 'string' &&
 				(r.text === undefined || typeof r.text === 'string') && (r.location === undefined || typeof r.location === 'string'))) return d;
 	} catch { /* Storage is optional. */ }
-	return { text: '', mode: 'edit', pinned: [] };
+	return initial ?? { text: '', mode: 'edit', pinned: [] };
 }
 
-export function useAgentDraft(scope: string) {
+export function useAgentDraft(scope: string, initial?: Draft) {
 	const key = scope + ':draft';
-	const [draft, setDraft] = useState(() => readDraft(key));
+	const [draft, setDraft] = useState(() => readDraft(key, initial));
 	useEffect(() => {
-		try { sessionStorage.setItem(key, JSON.stringify(draft)); } catch { /* Keep in memory. */ }
+		try {
+			if (sensitiveData(draft)) sessionStorage.removeItem(key);
+			else sessionStorage.setItem(key, JSON.stringify(draft));
+		} catch { /* Keep in memory. */ }
 	}, [key, draft]);
 	return {
 		prompt: draft.text, mode: draft.mode, pinned: draft.pinned,

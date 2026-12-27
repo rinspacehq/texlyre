@@ -6,7 +6,7 @@ import type { RinspaceAgentToolHost } from '@extras/agents/rinspace/RinspaceAgen
 
 jest.mock('@/services/GitSyncService', () => ({ gitSyncService: { loadConfig: jest.fn() } }));
 jest.mock('@extras/workspace/rinspace/RinspaceSession', () => ({
- loadRinspaceSession: jest.fn(async () => ({ csrfToken: 'synthetic-csrf' })),
+ loadRinspaceSession: jest.fn(async () => ({ csrfToken: 'synthetic-csrf', user: { id:'actor-1' } })),
 }));
 jest.mock('@rinspacehq/cline-embed', () => ({ AgentRuntime: jest.fn(() => ({ subscribe: jest.fn() })) }));
 jest.mock('@extras/agents/rinspace/RinspaceAgentTools', () => ({
@@ -78,4 +78,11 @@ test('turns a stale production binding 404 into an actionable synchronization er
 	await expect(
 		RinspaceAgentController.create(context, 'workspace-1', config, host),
 	).rejects.toThrow('项目版本已变化，请同步仓库后重试。');
+});
+
+test('switching account does not create a run with the old project',async()=>{
+	const {loadRinspaceSession}=await import('@extras/workspace/rinspace/RinspaceSession');
+	(loadRinspaceSession as jest.Mock).mockResolvedValueOnce({csrfToken:'synthetic',user:{id:'actor-2'}});
+	await expect(RinspaceAgentController.create(context,'workspace-1',config,host)).rejects.toThrow(/登录账号/);
+	expect(global.fetch).not.toHaveBeenCalled();
 });
