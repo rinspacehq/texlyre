@@ -15,11 +15,11 @@ test('formal release config binds route, source, artifact and complete notice fi
 	releaseModule.validateReleaseConfig(config);
 	assert.equal(config.routeBase, '/editor/');
 	assert.equal(config.productionAccepted, true);
-	assert.equal(config.releaseTag, 'v0.13.2-rinspace.49');
-	assert.equal(config.releaseNotes.sourcePath, 'docs/rinspace/RELEASE_V49.md');
+	assert.equal(config.releaseTag, 'v0.13.2-rinspace.50');
+	assert.equal(config.releaseNotes.sourcePath, 'docs/rinspace/RELEASE_V50.md');
 	assert.equal(
 		config.releaseNotes.artifactFilename,
-		'MIGRATION_AND_ROLLBACK-v0.13.2-rinspace.49.md',
+		'MIGRATION_AND_ROLLBACK-v0.13.2-rinspace.50.md',
 	);
 	assert.equal(config.texliveRuntime.runtimeId, 'texlive-2026-rinspace.1');
 	assert.equal(config.texliveRuntime.endpointBasePath, '/editor/texlive/2026');
