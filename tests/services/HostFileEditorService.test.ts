@@ -108,6 +108,22 @@ test('keeps continued typing before an external insertion at the caret', () => {
 	}
 });
 
+test('preview is scoped to the file and project and never writes or flushes the draft', () => {
+	const service = new HostFileEditorService();
+	const flush = jest.fn();
+	const apply = jest.fn(() => '');
+	const close = service.registerAdapter('book', 'intro', {
+		read: () => '', flush, apply, preview: content => content + '\n',
+	});
+	expect(service.preview('book', 'intro', '标题')).toBe('标题\n');
+	expect(service.preview('book', 'other', '标题')).toBe('标题');
+	expect(service.preview('other', 'intro', '标题')).toBe('标题');
+	expect(apply).not.toHaveBeenCalled();
+	expect(flush).not.toHaveBeenCalled();
+	close();
+	expect(service.preview('book', 'intro', '标题')).toBe('标题');
+});
+
 test('background reads leave pending input alone; explicit collection flushes it', () => {
 	const service = new HostFileEditorService();
 	let value = 'document before formula editing';

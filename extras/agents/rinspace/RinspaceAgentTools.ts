@@ -108,6 +108,7 @@ export interface RinspaceAgentToolHost {
 	activeEditor?: () => { fileId?: string; documentId?: string } | undefined;
 	getDiagnostics: () => readonly RinspaceAgentDiagnosticSource[];
 	readOpenFileContent: (fileId: string) => string | undefined;
+	previewOpenFileContent?: (fileId: string, content: string) => string;
 	prepareOpenFileEdit: (fileId: string) => Promise<void>;
 	applyOpenFileEdits: (
 		fileId: string,
@@ -720,13 +721,36 @@ function patchTool(host: RinspaceAgentToolHost, targetId?: string): AgentTool {
 				return failure('invalid_input', reason instanceof Error ? reason.message : 'Invalid text edits');
 			}
 			if (sensitive(nextContent)) return failure('path_forbidden', privateNotice);
-			const nextBytes = byteLength(nextContent);
+			let nextBytes = byteLength(nextContent);
 			if (nextBytes > LIMITS.fileBytes) {
 				return failure('limit_exceeded', 'Patched file exceeds the Agent text limit', {
 					limit: LIMITS.fileBytes,
 					actual: nextBytes,
 					retry: { action: 'apply_smaller_patch', path },
 				});
+			}
+			if (!record.documentId && host.previewOpenFileContent) {
+				let serialized: string;
+				try {
+					serialized = host.previewOpenFileContent(record.fileId, nextContent);
+				} catch {
+					return failure('invalid_input', 'The open editor cannot parse this patch. No edits applied.');
+				}
+				if (serialized !== nextContent) {
+					// A visual editor may supply a final LF when writing at EOF.
+					// Include it in the same edit so undo, review, storage and
+					// the verified digest all describe the same bytes.
+					const end = edits.findIndex(edit => edit.to === record.content.length);
+					if (end < 0 || nextContent.endsWith('\n') || serialized !== nextContent + '\n') {
+						return failure('invalid_input', 'The visual editor would rewrite the patch. No edits applied. Use a smaller edit preserving the existing Markdown formatting.');
+					}
+					if (nextBytes + 1 > LIMITS.fileBytes) {
+						return failure('limit_exceeded', 'Serialized patch exceeds the Agent text limit');
+					}
+					edits[end] = { ...edits[end], insert: edits[end].insert + '\n' };
+					nextContent = serialized;
+					nextBytes++;
+				}
 			}
 			if (!targetId && host.protectStatement?.()) {
 				const boundary = changedStatement(record.content, nextContent);

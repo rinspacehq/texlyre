@@ -750,6 +750,8 @@ const ScopedAgentPanel: React.FC<ScopedProps> = ({
 				hostFileEditorService.flush(projectId, fileId);
 				return hostFileEditorService.read(projectId, fileId);
 			},
+			previewOpenFileContent: (fileId, content) =>
+				hostFileEditorService.preview(projectId, fileId, content),
 			prepareOpenFileEdit: async (fileId) => {
 				hostFileEditorService.flush(projectId, fileId);
 				if (hostFileEditorService.read(projectId, fileId) !== undefined) {
