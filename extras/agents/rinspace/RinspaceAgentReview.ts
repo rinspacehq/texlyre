@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { sensitiveData } from './RinspaceAgentPrivacy';
 import { diff } from '@codemirror/merge';
 import type { DocumentTextEdit } from '@/services/DocumentTextEdits';
 
@@ -19,6 +20,11 @@ export function changedLineCounts(before: string, after: string) {
 }
 
 export interface PatchReceipt {
+	kind?: 'patch' | 'create' | 'rename' | 'delete';
+	previousPath?: string;
+	documentId?: string;
+	round?: string;
+	pending?: boolean;
 	id: string;
 	fileId: string;
 	path: string;
@@ -58,4 +64,46 @@ export function mapUndo(receipt: PatchReceipt, current: string, parts: readonly 
 		if (current.slice(from + shift, to + shift) !== receipt.after.slice(from, to)) conflict();
 		return { from: from + shift, to: to + shift, insert };
 	});
+}
+
+// The inverse ranges and file snapshots stay in this account and project tab.
+// Keep pending records distinct. A crash between the host edit and read-back
+// must never turn an unverified operation into an automatic undo.
+export function savedReviews(scope: string): PatchReceipt[] {
+	try {
+		const data = JSON.parse(sessionStorage.getItem(scope + ':reviews') || '[]');
+		if (!Array.isArray(data) || sensitiveData(data)) return [];
+		return data.filter((r: PatchReceipt) =>
+			r && [r.id, r.path, r.fileId, r.after].every(v => typeof v === 'string') &&
+			[r.previousPath, r.documentId, r.round].every(v => v === undefined || typeof v === 'string') &&
+			[undefined, 'patch', 'create', 'delete', 'rename'].includes(r.kind) &&
+			(r.kind !== 'rename' || !!r.previousPath) && (r.pending === undefined || typeof r.pending === 'boolean') &&
+			Array.isArray(r.parts) && r.parts.length && r.parts.every(p =>
+				Number.isSafeInteger(p?.from) && Number.isSafeInteger(p.to) && p.from >= 0 && p.from <= p.to &&
+				p.to <= r.after.length && typeof p.insert === 'string'));
+	} catch { return []; }
+}
+
+export function saveReviews(scope: string, reviews: readonly PatchReceipt[]) {
+	try {
+		if(sensitiveData(reviews))return false;
+		if (reviews.length) sessionStorage.setItem(scope + ':reviews', JSON.stringify(reviews));
+		else sessionStorage.removeItem(scope + ':reviews');
+		return true;
+	} catch { return false; }
+}
+
+export function reviewFeedback(receipt: PatchReceipt, index: number, comment: string) {
+	const part = receipt.parts[index];
+	const line = receipt.after.slice(0, part.from).split('\n').length;
+	const quote = JSON.stringify({
+		original: part.insert.slice(0, 1800),
+		change: receipt.after.slice(part.from, part.to).slice(0, 1800),
+		preceding: receipt.after.slice(Math.max(0, part.from - 150), part.from),
+		following: receipt.after.slice(part.to, part.to + 150),
+	});
+	return {
+		prompt: '重新核对当前原文，只修订所引用的改动。' + comment.trim(),
+		ref: { path: receipt.path, fileId: receipt.fileId, location: '第 ' + line + ' 行', text: quote },
+	};
 }

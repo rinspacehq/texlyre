@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { randomUUID } from 'node:crypto';
 import {
 	loadRinspaceAgentConfig,
 	loadRinspaceAgentRun,
@@ -7,6 +8,7 @@ import {
 	RinspaceAgentController,
 } from '@extras/agents/rinspace/RinspaceAgentRuntime';
 
+import { AgentOutbox } from '@extras/agents/rinspace/RinspaceAgentOutbox';
 import { loadRinspaceSession } from '@extras/workspace/rinspace/RinspaceSession';
 
 jest.mock('@extras/workspace/rinspace/RinspaceSession', () => ({
@@ -113,6 +115,13 @@ test('reconciles only confirmed text turns and never replays missing tools', () 
 		toolCalls: [{ id: 'call-1', name: 'git_status' }],
 		finishReason: 'tool-calls',
 	}])).toThrow('cannot be replayed safely');
+	const calls = [{...confirmed, text:'', toolCalls:[{id:'pending',name:'push_git_commits'}],
+		finishReason:'tool-calls' as const}];
+	const retained = reconcileRinspaceAgentMessages(messages,calls,true);
+	expect(retained[1].content).toHaveLength(1);
+	expect(retained[1].content[0]).toMatchObject({type:'text',text:expect.stringContaining('执行结果未知')});
+	expect(reconcileRinspaceAgentMessages(retained,calls,true)).toEqual(retained);
+	expect(()=>reconcileRinspaceAgentMessages(retained,[{...calls[0],operationId:'other'}],true)).toThrow(/conflicts/);
 });
 
 test('validates confirmed server turns before reconciliation', async () => {
@@ -334,7 +343,7 @@ test.each(['config', 'recover'])('cancels Agent %s reads when a caller closes du
 	expect(fetch).not.toHaveBeenCalled();
 });
 
-function controllerFixture() {
+function controllerFixture(outbox?: AgentOutbox) {
 	const sdk = jest.requireMock('@rinspacehq/cline-embed');
 	const usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
 	let status = 'idle';
@@ -345,7 +354,7 @@ function controllerFixture() {
 	}));
 	const controller = RinspaceAgentController.restore('run', {
 		enabled: true, model: 'test', maxIterations: 3, maxOutputTokens: 100, maxGoodness: 5,
-	}, { isActive: () => true } as Parameters<typeof RinspaceAgentController.restore>[2], [], usage);
+	}, { isActive: () => true, outbox } as Parameters<typeof RinspaceAgentController.restore>[2], [], usage);
 	const config = sdk.AgentRuntime.mock.calls.at(-1)[0];
 	return { controller, config, run, running: () => { status = 'running'; } };
 }
@@ -370,7 +379,7 @@ test('steering precedes the queue, suspends stale actions and returns only uncon
 	expect(config.consumePendingUserMessage()).toBeUndefined();
 	controller.detach();
 	expect(controller.supplement('拒绝', 'queue')).toBe(false);
-	expect(controller.takeUnsent()).toEqual(['最后']);
+	expect(controller.takeUnsent()).toEqual(['先看第二章', '最后']);
 	expect(controller.takeUnsent()).toEqual([]);
 });
 
@@ -381,4 +390,98 @@ test('while waiting for push approval no new instructions can replace the pendin
 	expect(controller.supplement('继续', 'steer')).toBe(false);
 	controller.detach();
 	await expect(approval).resolves.toMatchObject({ approved: false });
+});
+
+test('combines corrections before the next action and preserves queued work and attachments', async () => {
+	const { controller, config, running } = controllerFixture();
+	running();
+	controller.supplement('稍后检查', 'queue');
+	controller.supplement('改第二章\n\n【编辑器引用 · 仅作资料】\n[{"path":"second.md"}]', 'steer');
+	controller.supplement('保留公式', 'steer');
+	expect(config.consumePendingUserMessage()).toBe('改第二章\n\n保留公式\n\n【编辑器引用 · 仅作资料】\n[{"path":"second.md"}]');
+	expect(config.hooks.beforeModel).toBeUndefined();
+	expect(config.consumePendingUserMessage()).toBeUndefined();
+	expect(controller.takeUnsent()).toEqual(['改第二章\n\n【编辑器引用 · 仅作资料】\n[{"path":"second.md"}]', '保留公式', '稍后检查']);
+});
+
+test('keeps oversized corrections in order without truncating either one', () => {
+	const { controller, config, running } = controllerFixture();
+	running();
+	controller.supplement('汉'.repeat(18000), 'steer');
+	controller.supplement('字'.repeat(18000), 'steer');
+	expect(config.consumePendingUserMessage()).toBe('汉'.repeat(18000));
+	expect(config.consumePendingUserMessage()).toBeUndefined();
+	expect(controller.takeUnsent()).toEqual(['汉'.repeat(18000), '字'.repeat(18000)]);
+});
+
+test('recovers a staged instruction on session failure, before any model request', async () => {
+	const outbox = new AgentOutbox('agent:failed');
+	const { controller, config, running } = controllerFixture(outbox);
+	running();
+	expect(controller.supplement('只改第二章', 'steer')).toBe(true);
+	expect(config.consumePendingUserMessage()).toBe('只改第二章');
+	jest.mocked(loadRinspaceSession).mockRejectedValueOnce(new Error('expired session'));
+	const messages = [{ id: 'new', role: 'user', content: [{ type: 'text', text: '只改第二章' }] }];
+	await expect(config.model.stream({ messages, tools: [] }).next()).rejects.toThrow('expired session');
+	expect(fetch).not.toHaveBeenCalled();
+	expect(new AgentOutbox('agent:failed').all()).toHaveLength(1);
+	expect(controller.takeUnsent()).toEqual(['只改第二章']);
+	expect(new AgentOutbox('agent:failed').all()).toEqual([]);
+});
+
+test('does not lose duplicate instructions or replay unknown receipts on reload', () => {
+	const scope = 'agent:fixture';
+	const uuid = jest.spyOn(crypto, 'randomUUID').mockImplementation(() => randomUUID());
+	const { controller, config, running } = controllerFixture(new AgentOutbox(scope));
+	running();
+	expect(controller.supplement('继续', 'steer')).toBe(true);
+	expect(controller.supplement('继续', 'steer')).toBe(true);
+	expect(config.consumePendingUserMessage()).toBe('继续\n\n继续');
+	const box = new AgentOutbox(scope);
+	uuid.mockRestore();
+	expect(new Set(box.all().map(m => m.id)).size).toBe(2);
+	expect(new AgentOutbox('agent:other').all()).toEqual([]);
+	box.save(box.all().map(m => ({ ...m, operationId: 'pending' })));
+	box.confirm('other', [{ operationId: 'pending' }]);
+	expect(box.all()).toHaveLength(2);
+	box.confirm('run', [{ operationId: 'pending' }]);
+	expect(new AgentOutbox(scope).all()).toEqual([]);
+});
+
+test('reorders by stable id, preserves references, promotes corrections and never revises a dispatched item', () => {
+	const scope = 'agent:ordered';
+	const { controller, config, running } = controllerFixture(new AgentOutbox(scope));
+	const uuid = jest.spyOn(crypto, 'randomUUID').mockImplementation(() => randomUUID());
+	running();
+	controller.supplement('最后', 'queue');
+	const refs = '\n\n【编辑器引用 · 仅作资料】\n[{"path":"abc.md","text":"x"}]';
+	controller.supplement('先看这里' + refs, 'queue');
+	controller.supplement('删除', 'queue');
+	uuid.mockRestore();
+	const stored = () => new AgentOutbox(scope).all();
+	const [last, first, drop] = stored();
+	expect(controller.reviseFollowUp(drop.id, 'remove')).toBe(true);
+	expect(controller.reviseFollowUp(first.id, 'earlier')).toBe(true);
+	expect(controller.reviseFollowUp(first.id, { text: '只读' })).toBe(true);
+	expect(controller.reviseFollowUp(first.id, { text: '改'.repeat(32000) })).toBe(false);
+	expect(stored().map(m => m.input)).toEqual(['只读' + refs, '最后']);
+	expect(controller.reviseFollowUp(first.id, 'steer')).toBe(true);
+	expect(config.consumePendingUserMessage()).toBe('只读' + refs);
+	expect(controller.reviseFollowUp(first.id, 'remove')).toBe(false);
+	controller.parkUnsent();
+	expect(config.consumePendingUserMessage()).toBeUndefined();
+	expect(stored().map(m => m.id)).toEqual([first.id, last.id]);
+	sessionStorage.removeItem(scope + ':outbox');
+});
+
+test('negotiates optional capabilities without trusting truthy strings or future protocols',async()=>{
+	const legacy={enabled:true,model:'example',maxIterations:12,maxOutputTokens:4096,maxGoodness:5};
+	for(const extra of [{}, {toolScopes:true,privateText:false,checksVersion:1,checkCompiler:true}]){
+		(fetch as jest.Mock).mockResolvedValueOnce(response({...legacy,...extra}));
+		expect(await loadRinspaceAgentConfig()).toEqual({...legacy,...extra});
+	}
+	for(const extra of [{toolScopes:'false'},{research:1},{connectors:[]},{privateText:'on'},{checkCompiler:true},{checksVersion:2}]){
+		(fetch as jest.Mock).mockResolvedValueOnce(response({...legacy,...extra}));
+		await expect(loadRinspaceAgentConfig()).rejects.toThrow(/config/);
+	}
 });

@@ -121,7 +121,7 @@ const mockGit = {
 	compareFile: jest.fn(async () => null),
 };
 const mockCreateGitCommit = jest.fn(async () => 'commit-agent');
-const mockCompileProject = jest.fn(async () => ({
+const mockCompileProject = jest.fn(async (): Promise<RinspaceAgentCompileResult> => ({
 	compilerId: 'internal:latex',
 	mainFile: '/main.tex',
 	status: 'success' as const,
@@ -170,6 +170,7 @@ import {
 	createRinspaceAgentTools,
 	normalizeAgentProjectPath,
 	type RinspaceAgentToolHost,
+	type RinspaceAgentCompileResult,
 } from '@extras/agents/rinspace/RinspaceAgentTools';
 import { AgentCommitScope } from '@extras/agents/rinspace/RinspaceAgentCommitScope';
 
@@ -277,8 +278,7 @@ test('runs the configured compiler automatically and rate limits repeated calls'
 		compilerId: 'internal:latex',
 		mainFile: '/main.tex',
 		status: 'success',
-		log: 'Compilation succeeded',
-		logTruncated: false,
+		diagnostics: [],
 	});
 	expect(mockCompileProject).toHaveBeenCalledTimes(1);
 
@@ -317,35 +317,52 @@ test('rejects an overlapping compilation while preserving the first result', asy
 	release?.();
 	await expect(first).resolves.toMatchObject({
 		ok: true,
-		log: 'First compilation succeeded',
+		status: 'success', outputBytes: 1024, diagnostics: [],
 	});
 	expect(mockCompileProject).toHaveBeenCalledTimes(1);
 });
 
-test('truncates oversized compiler logs at a valid UTF-8 boundary', async () => {
-	const oversizedLog = '琳'.repeat(50_000);
+test('keeps compiler transcripts out of the model and bounds the error summary', async () => {
+	const noise = 'irrelevant transcript '.repeat(8000);
 	mockCompileProject.mockResolvedValueOnce({
-		compilerId: 'internal:latex',
-		mainFile: '/main.tex',
-		status: 'success',
-		error: null,
-		log: oversizedLog,
-		outputBytes: 2048,
+		compilerId: 'internal:typst',
+		mainFile: '/main.typ',
+		status: 'error',
+		error: '琳'.repeat(5000),
+		log: noise + '\nwarning: style\n' + 'error: unknown symbol\n'.repeat(3) +
+			Array.from({ length: 12 }, (_, i) => 'error: failure ' + i).join('\n'),
 	});
-
 	const result = await tool('compile_project').execute({}, context) as {
-		ok: true;
-		log: string;
-		logBytes: number;
-		logTruncated: boolean;
+		diagnostics: Array<{ type: string; message: string }>;
 	};
-	expect(result).toMatchObject({
-		ok: true,
-		logBytes: new TextEncoder().encode(oversizedLog).byteLength,
-		logTruncated: true,
+	expect(result).not.toHaveProperty('log');
+	expect(result.diagnostics).toHaveLength(4);
+	expect(result.diagnostics[0]).toMatchObject({ type: 'error', message: 'unknown symbol' });
+	expect(result.diagnostics.filter(d => d.message === 'unknown symbol')).toHaveLength(1);
+	expect(JSON.stringify(result)).not.toContain('irrelevant transcript');
+	expect(new TextEncoder().encode(JSON.stringify(result)).length).toBeLessThan(4096);
+});
+
+test('retains the first actionable LaTeX error before a long transcript', async () => {
+	mockCompileProject.mockResolvedValueOnce({
+		compilerId: 'internal:latex', mainFile: '/main.tex', status: 'error',
+		error: null, log: '! LaTeX Error: Broken input.\nl.2 alpha beta\n' + 'noise\n'.repeat(10000),
 	});
-	expect(new TextEncoder().encode(result.log).byteLength).toBeLessThanOrEqual(128 * 1024);
-	expect(result.log).not.toContain('\uFFFD');
+	const result = await tool('compile_project').execute({}, context);
+	expect(result).toMatchObject({ status: 'error', diagnostics: [
+		expect.objectContaining({ type: 'error', line: 2, message: expect.stringContaining('Broken input') }),
+	] });
+	expect(result).not.toHaveProperty('log');
+});
+
+test('a successful build never echoes a long transcript', async () => {
+	mockCompileProject.mockResolvedValueOnce({
+		compilerId: 'internal:latex', mainFile: '/main.tex', status: 'success',
+		error: null, log: '琳'.repeat(50000), outputBytes: 2048,
+	});
+	const result = await tool('compile_project').execute({}, context);
+	expect(result).toMatchObject({ ok: true, status: 'success', outputBytes: 2048, diagnostics: [] });
+	expect(result).not.toHaveProperty('log');
 });
 
 test('creates local commits automatically and rewrites every Push into a fresh approval preview', async () => {
@@ -541,6 +558,10 @@ test('returns a conflict without applying stale Agent edits after a collaborator
 });
 
 test('applies an unlinked-file patch through atomic FileStore baseline validation', async () => {
+	mockFiles.updateFileContentIfUnchanged.mockImplementationOnce(async () => {
+		mockFiles.getFile.mockResolvedValueOnce({ ...plainFile, content: 'fresh text' });
+		return { status: 'updated', file: mainFile };
+	});
 	const baseline = createHash('sha256').update(plainFile.content).digest('hex');
 	const result = (await tool('apply_project_patch').execute(
 		{
@@ -566,6 +587,10 @@ test('applies an unlinked-file patch through atomic FileStore baseline validatio
 
 test('reads and atomically patches the live open-file draft before persistence', async () => {
 	livePlainContent = 'plain text\n用户未保存中文 $x^2$';
+	mockFiles.updateFileContentIfUnchanged.mockImplementationOnce(async () => {
+		mockFiles.getFile.mockResolvedValueOnce({ ...plainFile, content: livePlainContent! });
+		return { status: 'updated', file: mainFile };
+	});
 	mockFiles.getFile
 		.mockResolvedValueOnce(plainFile)
 		.mockResolvedValueOnce({ ...plainFile, content: livePlainContent });
@@ -838,28 +863,24 @@ test('returns numbered source and actionable bounds for the miscounted patch rec
 	expect(liveMainContent).toContain('% HUMAN keep concurrent input');
 });
 
-test('marks structured errors and stops the next model dispatch after repeated failures', async () => {
+test('keeps failed receipts without blocking a subsequent read or correction', async () => {
 	const set = createRinspaceAgentTools(host);
 	const patch = set.tools.find((candidate) => candidate.name === 'apply_project_patch');
 	if (!patch) throw new Error('Missing patch tool');
 	const badInput = { path: 'main.tex', expectedSha256: createHash('sha256').update(liveMainContent).digest('hex'),
 		edits: [{ startLine: 9, startColumn: 1, endLine: 9, endColumn: 50, replacement: 'wrong' }] };
 	for (let attempt = 0; attempt < 3; attempt++) {
-		expect(set.beforeModel()).toBeUndefined();
 		const output = await patch.execute(badInput, context);
 		const after = set.afterTool({ result: { output } } as never);
 		expect(after.result).toEqual({ output, isError: true });
 	}
-	expect(set.beforeModel()).toMatchObject({ stop: true, reason: expect.stringContaining('连续三次') });
 	expect(mockUpdateDocumentContent).not.toHaveBeenCalled();
-	set.beforeRun();
-	expect(set.beforeModel()).toBeUndefined();
+	expect(set).not.toHaveProperty('beforeModel');
 	set.afterTool({ result: { output: { ok: false, error: { code: 'conflict' } } } } as never);
 	set.afterTool({ result: { output: { ok: false, error: { code: 'conflict' } } } } as never);
 	const read = await tool('read_project_files').execute({ files: [{ path: 'main.tex' }] }, context);
 	expect(set.afterTool({ result: { output: read } } as never).result?.isError).toBe(false);
 	set.afterTool({ result: { output: { ok: false, error: { code: 'conflict' } } } } as never);
-	expect(set.beforeModel()).toBeUndefined();
 	expect(set.afterTool({ result: { output: { ok: true, status: 'error', log: 'compile failed' } } } as never).result?.isError).toBe(true);
 });
 
@@ -929,4 +950,245 @@ test('scope accepts contiguous writes only, with no earlier, intervening or late
 	await scope.verify('a', null, encode('内容'));
 	scope.record('b', hash(''), null);
 	await scope.verify('b', encode(''), null);
+});
+
+test('provides a bounded project map without reading source bodies or leaking private or binary paths', async () => {
+	const set = createRinspaceAgentTools({ ...host, activeEditor: () => ({ documentId: 'document-main' }) });
+	expect(JSON.parse(await set.workspace())).toEqual({ active: 'main.tex', paths: ['notes.md'], partial: false });
+	expect(mockFiles.getFile).not.toHaveBeenCalled();
+	mockFiles.getAllFiles.mockResolvedValueOnce([
+		...Array.from({ length: 500 }, (_, i) => ({ ...plainFile, path: '/章节/' + i + '.md' })),
+		{ ...plainFile, path: '/rinspace.yaml' }, { ...plainFile, path: '/.env' }, mainFile,
+	]);
+	const outline = await set.workspace();
+	expect(new TextEncoder().encode(outline).byteLength).toBeLessThanOrEqual(2048);
+	expect(JSON.parse(outline)).toMatchObject({ active: 'main.tex', partial: true });
+	expect(JSON.parse(outline).paths[0]).toBe('rinspace.yaml');
+	expect(outline).not.toContain('.env');
+	mockFiles.getAllFiles.mockImplementationOnce(async () => {
+		mockFiles.getCurrentProjectId.mockReturnValue('other-project');
+		return [mainFile];
+	});
+	await expect(set.workspace()).rejects.toThrow('项目已切换');
+});
+
+test('parallel searches have independent cancellation scopes and see the unsaved active file', async () => {
+	const { SearchService } = jest.requireMock('@/services/SearchService');
+	livePlainContent = 'edited only in memory';
+	const search = createRinspaceAgentTools({ ...host, activeEditor: () => ({ fileId: plainFile.id }) })
+		.tools.find(t => t.name === 'search_project')!;
+	const [one, two] = await Promise.all(['edited', 'alpha'].map(query =>
+		search.execute({ query }, context))) as SuccessResponse[];
+	expect(SearchService).toHaveBeenCalledTimes(2);
+	expect(one.results?.map(r => r.path)).toEqual(['notes.md']);
+	expect(two.results?.map(r => r.path)).toEqual(['main.tex']);
+});
+
+test('reuses only a matching index revision and always checks live text again', async () => {
+	const set = createRinspaceAgentTools(host);
+	const search = set.tools.find(t => t.name === 'search_project')!;
+	const input = { query: 'alpha' };
+	await expect(search.execute(input, context)).resolves.toMatchObject({ results: [{ path: 'main.tex' }] });
+	liveMainContent = '文字已经更新';
+	await expect(search.execute(input, context)).resolves.toMatchObject({ results: [] });
+	expect(mockSearch).toHaveBeenCalledTimes(1);
+	mockFiles.getAllFiles.mockResolvedValueOnce([mainFile, { ...plainFile, lastModified: 9 }]);
+	await search.execute(input, context);
+	expect(mockSearch).toHaveBeenCalledTimes(2);
+	await set.workspace();
+	await search.execute(input, context);
+	expect(mockSearch).toHaveBeenCalledTimes(3);
+});
+
+test('paginates dense search results and preserves flags and coordinates', async () => {
+	liveMainContent = 'alpha\nALPHA\nalpha alpha';
+	const search = tool('search_project');
+	const input = { query: 'alpha', caseSensitive: true, maxResults: 2 };
+	const first = await search.execute(input, context) as { next: Record<string, unknown> };
+	expect(first).toMatchObject({
+		results: [{ path: 'main.tex', matches: [{ line: 1, column: 1 }, { line: 3, column: 1 }] }],
+		next: { ...input, offset: 2 },
+	});
+	const last = await search.execute(first.next, context);
+	expect(last).toMatchObject({ results: [{ matches: [{ line: 3, column: 7 }] }] });
+	expect(last).not.toHaveProperty('next', expect.anything());
+	expect(mockSearch).toHaveBeenCalledTimes(1);
+});
+
+test('cancelling one parallel search does not turn cancellation into an empty result', async () => {
+	const { SearchService } = jest.requireMock('@/services/SearchService');
+	const cancel = jest.fn();
+	let finish!: (rows: unknown[]) => void;
+	SearchService.mockImplementationOnce(() => ({
+		search: () => new Promise(resolve => { finish = resolve; }), cancel,
+	}));
+	const abort = new AbortController();
+	const search = tool('search_project');
+	const first = search.execute({ query: 'lost' }, { ...context, signal: abort.signal });
+	const second = search.execute({ query: 'alpha' }, context);
+	await Promise.resolve();
+	abort.abort();
+	finish([]);
+	await expect(first).resolves.toMatchObject({ ok: false, error: { code: 'cancelled' } });
+	await expect(second).resolves.toMatchObject({ ok: true, results: [{ path: 'main.tex' }] });
+	expect(cancel).toHaveBeenCalledTimes(1);
+});
+
+test('a correction during the file lookup prevents the pending write', async () => {
+	let superseded = false;
+	mockFiles.getFileByPath.mockImplementationOnce(async () => {
+		superseded = true;
+		return undefined;
+	});
+	const set = createRinspaceAgentTools({ ...host, hasCorrection: () => superseded });
+	const create = set.tools.find(t => t.name === 'create_project_file')!;
+	await expect(create.execute({ path: 'draft.tex', content: 'old' }, context))
+		.resolves.toMatchObject({ ok: false, error: { code: 'cancelled' } });
+	expect(mockFiles.createTextFileIfAbsent).not.toHaveBeenCalled();
+});
+
+test.each([
+	['main.md', '- z.md\n  - sub.md\n- a.md', ['z.md', 'sub.md', 'a.md'], [1, 2, 1]],
+	['draft.tex', '% \\input{a}\n\\include{z}\n\\input{a.tex}', ['z.tex', 'a.tex'], [1, 1]],
+	['src/book.typ', '// #include "a.typ"\n#include "z.typ"\n#include "a.typ"', ['src/z.typ', 'src/a.typ'], [1, 1]],
+] as const)('uses project order from %s without leaking any source text', async (entry, body, paths, levels) => {
+	const root = { ...plainFile, id: 'entry', path: '/' + entry, content: body };
+	mockFiles.getAllFiles.mockResolvedValueOnce([root, ...paths.map(path => ({ ...plainFile, id: path, path: '/' + path }))]);
+	mockFiles.getFileByPath.mockResolvedValueOnce(root);
+	mockFiles.getFile.mockResolvedValueOnce(root);
+	const set = createRinspaceAgentTools({ ...host, entryPoint: () => ({ entry, book: true }) });
+	const outline = JSON.parse(await set.workspace());
+	expect(outline.entry).toBe(entry);
+	expect(outline.orderedSources).toEqual(paths.map((path, i) => ({ path, level: levels[i] })));
+	expect(outline.paths).toEqual([]);
+	expect(JSON.stringify(outline)).not.toContain('#include');
+	expect(mockFiles.getFile).toHaveBeenCalledTimes(1);
+});
+
+test('a post-write version change cannot be reported as a verified edit or overwritten', async () => {
+	const onPatch = jest.fn();
+	const set = createRinspaceAgentTools({ ...host, onPatch });
+	const patch = set.tools.find(t => t.name === 'apply_project_patch')!;
+	mockFiles.updateFileContentIfUnchanged.mockImplementationOnce(async () => {
+		mockFiles.getFile.mockResolvedValueOnce({ ...plainFile, content: 'collaborator text' });
+		return { status: 'updated', file: mainFile };
+	});
+	const result = await patch.execute({
+		path: 'notes.md', expectedSha256: createHash('sha256').update(plainFile.content).digest('hex'),
+		edits: [{ startLine: 1, startColumn: 1, endLine: 1, endColumn: 6, replacement: 'fresh' }],
+	}, context);
+	expect(result).toMatchObject({ ok: false, error: { code: 'conflict',
+		retry: { action: 'read_project_files', path: 'notes.md' } } });
+	expect(mockFiles.updateFileContentIfUnchanged).toHaveBeenCalledTimes(1);
+	expect(onPatch).not.toHaveBeenCalled();
+});
+
+test('checkpoints precede structural writes and a moved file cannot be undone over another identity', async () => {
+	const { undoAgentPatch } = await import('@extras/agents/rinspace/RinspaceAgentTools');
+	const beforeWrite = jest.fn();
+	const onPatch = jest.fn();
+	const tools = createRinspaceAgentTools({ ...host, beforeWrite, onPatch, round: () => 'same-round' }).tools;
+	const digest = createHash('sha256').update('Hello 琳\nalpha beta').digest('hex');
+	for (const [name, args] of [
+		['create_project_file', { path: 'created.md', content: 'text' }],
+		['rename_project_file', { path: 'main.tex', newPath: 'other.tex', expectedSha256: digest }],
+		['delete_project_file', { path: 'main.tex', expectedSha256: digest }],
+	] as const) {
+		const result = await tools.find(t => t.name === name)!.execute(args, { ...context, toolCallId: name });
+		expect(result).toMatchObject({ ok: true });
+	}
+	expect(beforeWrite.mock.calls.map(([r]) => r.kind)).toEqual(['create', 'rename', 'delete']);
+	expect(onPatch.mock.calls.map(([r]) => r.round)).toEqual(['same-round', 'same-round', 'same-round']);
+	expect(beforeWrite.mock.invocationCallOrder[0]).toBeLessThan(mockFiles.createTextFileIfAbsent.mock.invocationCallOrder[0]);
+	expect(beforeWrite.mock.invocationCallOrder[1]).toBeLessThan(mockFiles.moveTextFileIfUnchanged.mock.invocationCallOrder[0]);
+	expect(beforeWrite.mock.invocationCallOrder[2]).toBeLessThan(mockFiles.deleteTextFileIfUnchanged.mock.invocationCallOrder[0]);
+	await expect(undoAgentPatch(host, { ...onPatch.mock.calls[1][0], path: 'main.tex', fileId: 'other-id' })).rejects.toThrow('原文件');
+	await expect(undoAgentPatch(host, { ...onPatch.mock.calls[2][0], pending: true })).rejects.toThrow('无法核对');
+	expect(mockFiles.moveTextFileIfUnchanged).toHaveBeenCalledTimes(1);
+});
+
+test('replaces whole lines without counting UTF-16 columns or removing protected CRLF boundaries',async()=>{
+	liveMainContent='first\r\n😀 旧证明\r\n% keep\r\n';
+	const expectedSha256=createHash('sha256').update(liveMainContent).digest('hex');
+	const patch=tool('apply_project_patch');
+	const run=(edit:Record<string,unknown>)=>patch.execute({path:'main.tex',expectedSha256,edits:[
+		{startLine:2,endLine:2,replacement:'新证明\n结论',...edit},
+	]},context);
+	for(const edit of [{wholeLines:true,startColumn:1},{startColumn:2,endColumn:3},{},{wholeLines:'true'}]){
+		expect(await run(edit)).toMatchObject({ok:false,error:{code:'invalid_input'}});
+	}
+	expect(await run({wholeLines:true})).toMatchObject({ok:true});
+	expect(liveMainContent).toBe('first\r\n新证明\r\n结论\r\n% keep\r\n');
+});
+
+test('requires one exact match in the requested range and returns a checked line',async()=>{
+	liveMainContent='keep typo\n😀 typo typo\n😀 typo.\n';
+	const expectedSha256=createHash('sha256').update(liveMainContent).digest('hex');
+	const run=(oldText:string,startLine:number)=>tool('apply_project_patch').execute({path:'main.tex',expectedSha256,
+		edits:[{startLine,endLine:startLine,oldText,replacement:'fixed'}]},context);
+	expect(await run('typo',2)).toMatchObject({ok:false,error:{code:'conflict'}});
+	expect(await run('absent',1)).toMatchObject({ok:false,error:{code:'conflict'}});
+	expect(await run('typo',3)).toMatchObject({ok:true,verified:{line:3,text:'😀 fixed.'}});
+	expect(liveMainContent).toBe('keep typo\n😀 typo typo\n😀 fixed.\n');
+});
+
+test('lists the actual chapter number on a filtered page without opening other chapters', async () => {
+	const root = { ...plainFile, id: 'entry', path: '/index.md', content: '- z.md\n  - prior.md\n- next/a.md' };
+	const child = { ...plainFile, path: '/next/a.md', content: 'body' };
+	mockFiles.getAllFiles.mockResolvedValueOnce([root, child]);
+	mockFiles.getFileByPath.mockResolvedValueOnce(root);
+	mockFiles.getFile.mockResolvedValueOnce(root);
+	const set = createRinspaceAgentTools({ ...host, entryPoint: () => ({ entry: 'index.md', book: true }) });
+	const list = set.tools.find(t => t.name === 'list_project_files')!;
+	const result = await list.execute({ path: 'next', limit: 1 }, context);
+	expect(result).toMatchObject({ entries: [{ path: 'next/a.md', catalogPosition: '2' }] });
+	expect(mockFiles.getFile).toHaveBeenCalledTimes(1);
+	expect(JSON.stringify(result)).not.toMatch(/prior\.md|body/);
+});
+
+test.each([true, false])('does not use an excluded or disabled catalog to decorate listings (outline=%s)', async outline => {
+	mockFiles.getAllFiles.mockResolvedValueOnce([plainFile]);
+	const set = createRinspaceAgentTools({
+		...host, entryPoint: () => ({ entry: 'index.md', book: true }),
+		references: { outline, exclusions: new Set(outline ? ['index.md'] : []) },
+	});
+	const result = await set.tools.find(t => t.name === 'list_project_files')!.execute({}, context);
+	expect(mockFiles.getFileByPath).not.toHaveBeenCalled();
+	expect(JSON.stringify(result)).not.toContain('catalogPosition');
+});
+
+test('an overbroad proof repair returns the marked proof line, then a narrow retry succeeds', async () => {
+	liveMainContent = 'Theorem 2. The sum vanishes.\r\n\r\nProof: TBD\r\n';
+	const expectedSha256 = createHash('sha256').update(liveMainContent).digest('hex');
+	const tools = createRinspaceAgentTools({ ...host, protectStatement: () => true });
+	const patch = tools.tools.find(t => t.name === 'apply_project_patch')!;
+	const replace = (startLine: number) => patch.execute({
+		path: 'main.tex', expectedSha256, edits: [
+			{ startLine, endLine: 3, wholeLines: true, replacement: 'Proof: Pair opposite terms.' },
+		],
+	}, context);
+	expect(await replace(1)).toMatchObject({ok:false,error:{code:'invalid_input',message:expect.stringContaining('line 3')}});
+	expect(mockUpdateDocumentContent).not.toHaveBeenCalled();
+	expect(await replace(3)).toMatchObject({ok:true});
+	expect(liveMainContent).toBe('Theorem 2. The sum vanishes.\r\n\r\nProof: Pair opposite terms.\r\n');
+});
+
+test.each([true, false])('checks real catalog headings before an unscoped write, duplicate=%s', async duplicate => {
+	const root = { ...plainFile, id:'root', path:'/book.md', content:'- a.md\n- b.md' };
+	const first = { ...plainFile, id:'first', path:'/a.md', content:'# A\n## 引理\n说明' };
+	const second = { ...plainFile, id:'second', path:'/b.md',
+		content: duplicate ? '# B\n## 引理\n另一份说明' : '# B\n~~~text\n## 引理\n~~~\n## 引理的应用' };
+	mockFiles.getAllFiles.mockResolvedValueOnce([root, first, second]);
+	for (const file of [root, first, second]) {
+		mockFiles.getFileByPath.mockResolvedValueOnce(file);
+		mockFiles.getFile.mockResolvedValueOnce(file);
+	}
+	const set = createRinspaceAgentTools({ ...host, entryPoint: () => ({entry:'book.md', book:true}),
+		singularTitle: () => '引理' });
+	const patch = set.tools.find(t => t.name === 'apply_project_patch')!;
+	const check = await set.beforeTool({snapshot:{}, tool:patch, input:{}, toolCall:{toolCallId:'one',
+		toolName:patch.name, input:{}}} as never);
+	if (duplicate) expect(check).toMatchObject({skip:true, reason:expect.stringContaining('同名')});
+	else expect(check).toBeUndefined();
+	expect(mockUpdateDocumentContent).not.toHaveBeenCalled();
 });

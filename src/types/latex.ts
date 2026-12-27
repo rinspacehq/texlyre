@@ -41,6 +41,7 @@ export interface LaTeXContextType {
 	compileDocument: (
 		mainFileName: string,
 		format?: LaTeXOutputFormat,
+		options?: { signal?: AbortSignal },
 	) => Promise<void>;
 	stopCompilation: () => void;
 	toggleOutputView: () => void;

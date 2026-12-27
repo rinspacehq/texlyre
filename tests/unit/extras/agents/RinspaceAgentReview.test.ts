@@ -21,3 +21,21 @@ test('independent reversals preserve human edits between and after separate sugg
 	expect(applyDocumentTextEdits(first, mapUndo(receipt, first, receipt.parts.slice(1)))).toBe('新 abc def 新 ghi 末');
 	expect(() => mapUndo(receipt, '一 def 改', receipt.parts)).toThrow('新修改');
 });
+
+test('persist inverse ranges by project, never allow an interrupted write to masquerade as confirmed', async () => {
+	const { saveReviews, savedReviews, reviewFeedback } = await import('@extras/agents/rinspace/RinspaceAgentReview');
+	const edit = { from: 4, to: 7, insert: '二' };
+	const entry = patchReceipt('turn', 'f', 'a.md', 'abc def ghi', 'abc 二 ghi', [edit]);
+	expect(saveReviews('book-a', [{ ...entry, round: 'round', pending: true }])).toBe(true);
+	expect(savedReviews('book-a')[0].pending).toBe(true);
+	expect(savedReviews('book-b')).toHaveLength(0);
+	saveReviews('book-a', [entry]);
+	const restored = savedReviews('book-a')[0];
+	const changed = '新 abc 二 ghi 新';
+	expect(applyDocumentTextEdits(changed, mapUndo(restored, changed, restored.parts))).toBe('新 abc def ghi 新');
+	const feedback = reviewFeedback(restored, 0, '保留作者的符号');
+	expect(feedback.prompt).toContain('保留作者的符号');
+	expect(JSON.parse(feedback.ref.text)).toEqual({ original: 'def', change: '二', preceding: 'abc ', following: ' ghi' });
+	saveReviews('book-a', []);
+	expect(savedReviews('book-a')).toEqual([]);
+});

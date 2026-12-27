@@ -31,3 +31,11 @@ test.each([
 ])('rejects inconsistent or malformed authoritative bills: %p', (change) => {
 	expect(() => validateRinspaceAgentBilling({ ...bill(), ...change })).toThrow();
 });
+
+test('rejects an inconsistent refund and preserves old bills with no hold amount', () => {
+	const sample = { ...bill(), turns: [{ ...receipt(), reservedSg: '5', releasedSg: '4' }] };
+	expect(validateRinspaceAgentBilling(sample)?.turns[0].releasedSg).toBe('4');
+	sample.turns[0].releasedSg = '6';
+	expect(() => validateRinspaceAgentBilling(sample)).toThrow(/reservation/);
+	expect(validateRinspaceAgentBilling(bill())?.turns[0].reservedSg).toBeUndefined();
+});

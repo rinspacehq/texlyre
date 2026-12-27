@@ -140,3 +140,22 @@ test('new typing during verification cannot enter the branch', async () => {
  expect(await git.resolveRef({ ...options, ref: 'HEAD' })).toBe(initial);
  expect(await fs.promises.readFile('/main.md', 'utf8')).toBe('Concurrent edit');
 });
+
+test('preview binds paths, branch, HEAD and live authoring scope before committing', async () => {
+ const { fs, options, initial } = await fixture();
+ await fs.promises.writeFile('/main.md', 'Final text', 'utf8');
+ const branch = await gitService.getCurrentBranch('project-ff');
+ if (!branch) throw Error('Fixture needs a branch');
+ const expected = { head: initial, branch, paths: ['main.md'], active: () => true };
+ for (const altered of [{ paths: [] }, { branch: 'other' }, { head: null }, { active: () => false }]) {
+  await expect(gitService.commit('project-ff', 'Scope', null, async () => {}, { ...expected, ...altered }))
+   .rejects.toThrow('preview expired');
+  expect(await git.resolveRef({ ...options, ref: 'HEAD' })).toBe(initial);
+ }
+ let current = true;
+ await expect(gitService.commit('project-ff', 'Scope', null, async () => { current = false; },
+  { ...expected, active: () => current })).rejects.toThrow('preview expired');
+ expect(await git.resolveRef({ ...options, ref: 'HEAD' })).toBe(initial);
+ const oid = await gitService.commit('project-ff', 'Scope', null, async () => {}, expected);
+ expect(await git.resolveRef({ ...options, ref: 'HEAD' })).toBe(oid);
+});

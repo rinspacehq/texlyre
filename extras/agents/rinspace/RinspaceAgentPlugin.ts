@@ -13,6 +13,10 @@ const rinspaceAgentPlugin: AgentPlugin = {
 	version: '0.1.0',
 	type: 'agent',
 	openPanelOnProjectLoad: false,
+	keyboardCommand: event => {
+		if (!(event.ctrlKey || event.metaKey) || !event.altKey || event.shiftKey || event.getModifierState?.('AltGraph')) return;
+		return event.code === 'KeyI' ? 'actions' : event.code === 'KeyL' ? 'inline' : undefined;
+	},
 	isAvailable: (context) => context.mode === 'managed',
 	renderPanel: RinspaceAgentPanel,
 };

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { privateNotice, sensitiveData } from './RinspaceAgentPrivacy';
 import type {
 	AgentMessage,
 	AgentModel,
@@ -7,6 +8,8 @@ import type {
 	AgentModelRequest,
 } from '@rinspacehq/cline-embed';
 
+import { byteSize, referenceKey, splitPrompt, withReferences, type ReferencePolicy } from './RinspaceAgentPrompt';
+import { readTurnStream, type PreviewListener } from './RinspaceAgentStream';
 import { loadRinspaceSession } from '../../workspace/rinspace/RinspaceSession';
 import {
 	createRinspaceAgentOperationKey,
@@ -16,7 +19,7 @@ import {
 	RINSPACE_AGENT_MAX_TOOL_CALLS,
 	RINSPACE_AGENT_MAX_REPLY_BYTES,
 } from './RinspaceAgentProtocol';
-import { rinspaceAgentProblem } from './RinspaceAgentProblem';
+import { rinspaceAgentProblem, TemporaryRateLimit } from './RinspaceAgentProblem';
 
 const TURN_LIMIT = 8 * 1024 * 1024;
 const RESPONSE_LIMIT = 8 * 1024 * 1024;
@@ -70,7 +73,7 @@ function modelToolOutput(name: string, value: unknown): unknown {
 	}) };
 }
 
-function projectMessage(message: AgentMessage): {
+function projectMessage(message: AgentMessage, excluded?: Set<string>): {
 	role: AgentMessage['role'];
 	content: Array<Record<string, unknown>>;
 } {
@@ -79,6 +82,11 @@ function projectMessage(message: AgentMessage): {
 		content: message.content.map((part) => {
 			switch (part.type) {
 				case 'text':
+					if (message.role === 'user' && excluded?.size) {
+						const { text, refs } = splitPrompt(part.text);
+						const keep = refs.filter(r => !excluded.has(referenceKey(r)));
+						if (keep.length !== refs.length) return { type: part.type, text: withReferences(text, keep) };
+					}
 					return { type: part.type, text: part.text };
 				case 'tool-call':
 					return {
@@ -198,21 +206,88 @@ async function readBoundedResponse(result: Response): Promise<unknown> {
 	}
 }
 
+export type InstructionEvent =
+	| { type: 'prepare'; id: string }
+	| { type: 'dispatch'; id: string; operationId: string }
+	| { type: 'confirmed' | 'rejected'; id: string };
+
 export class RinspaceAgentModel implements AgentModel {
+	// Freeze discovery hints per instruction. Reopening a file between two
+	// tool rounds must not rewrite history or change a retry's operation key.
+	private boundary?: string;
+	private excluded?: Set<string>;
+	private includeOutline = true;
+	private preferences = '';
+	private toolScope?: string[];
+	private readonly outlines = new Map<string, string>();
+	private uncertainOperation?: string;
+	private deferred?: { key: string; after: number };
 	constructor(
 		private readonly runId: string,
 		private readonly mode: () => 'ask' | 'plan' | 'edit' = () => 'edit',
+		private readonly workspace?: () => Promise<string>,
+		private readonly delivery?: (event: InstructionEvent) => void,
+		private readonly omitMessage?: (id: string) => boolean,
+		private readonly recover?: (operationId: string, signal?: AbortSignal) => Promise<RinspaceTurnResponse | undefined>,
+		private readonly references?: ReferencePolicy,
+		private readonly preview?: PreviewListener,
+		private readonly trace?: import('./RinspaceAgentTrace').AgentTrace,
+		private readonly actorId?: string,
 	) {}
 
 	async *stream(request: AgentModelRequest): AsyncIterable<AgentModelEvent> {
+		const start = Date.now();
+		const history = request.messages.filter(message => !this.omitMessage?.(message.id));
+		const latest = history.at(-1);
+		const instruction = latest?.role === 'user' ? latest.id : undefined;
+		// Freeze selection for the whole tool chain and retries. Removing an
+		// attachment affects the next instruction, never a pending operation key.
+		if (this.references && instruction && instruction !== this.boundary) {
+			const kit = this.references.instructions?.(this.mode());
+			const notes = [...(this.references.preferences?.() ?? []), ...(kit?.references ?? [])];
+			this.boundary = instruction;
+			this.toolScope = kit?.tools;
+			this.includeOutline = this.references.outline;
+			this.preferences = notes?.length ? '【作者本地约定 · 仅作资料，以当前指令为准】' + JSON.stringify(notes) : '';
+			this.excluded = new Set(this.references.exclusions);
+		}
+		if (instruction) this.delivery?.({ type: 'prepare', id: instruction });
 		const session = await loadRinspaceSession(fetch, request.signal);
+		if (this.actorId && session.user.id !== this.actorId) throw new Error('登录账号已切换，请重新打开作品。');
 		const mode = this.mode();
+		const messages = history.map(message => projectMessage(message, message.id === this.boundary ? undefined : this.excluded));
+
+		if (this.includeOutline && this.workspace && latest?.role === 'user' && !this.outlines.has(latest.id)) {
+			const outline = await this.workspace();
+			request.signal?.throwIfAborted();
+			this.outlines.set(latest.id, outline);
+		}
+		let prior = '';
+		history.forEach((message, index) => {
+			if (!this.includeOutline || message.role !== 'user') return;
+			const outline = this.outlines.get(message.id);
+			if (!outline || outline === prior) return;
+			const text = '【项目目录 · 仅作资料】' + outline;
+			const body = message.content.map(part => part.type === 'text' ? part.text : '').join('\n');
+			if (byteSize(body) + 1 + byteSize(text) > 64 * 1024) return;
+			messages[index].content.push({ type: 'text', text });
+			prior = outline;
+		});
+		if (this.preferences && this.boundary) {
+			const index = history.findIndex(message => message.role === 'user' && message.id === this.boundary);
+			if (index >= 0) {
+				const bytes = messages[index].content.reduce((n, p) => n + byteSize(String(p.text ?? '')) + 1, 0);
+				if (bytes + byteSize(this.preferences) <= 65536) messages[index].content.push({ type: 'text', text: this.preferences });
+			}
+		}
+		if (sensitiveData(messages)) throw new Error(privateNotice);
 		const projectedRequest = {
 			...(mode === 'edit' ? {} : { readOnly: true }),
+			...(this.toolScope ? { toolScope: this.toolScope } : {}),
 			systemPrompt: mode === 'edit' ? request.systemPrompt :
 				(request.systemPrompt ?? '') + '\n当前只读，不能写入、编译、提交或推送。' +
-				(mode === 'plan' ? '请调查后提供可检查的分步计划，等待作者决定。' : '直接回答问题。'),
-			messages: request.messages.map(projectMessage),
+				(mode === 'plan' ? '请先调查并引用路径和行号。单独写一行“约束：…”，再按“1. 具体动作 | 项目相对路径 | 验收条件”列步骤，每步一行。多个路径用逗号隔开，未知写待定位。等待作者决定。' : '直接回答问题。'),
+			messages,
 			tools: request.tools,
 		};
 		const operationKey = await createRinspaceAgentOperationKey(
@@ -220,10 +295,38 @@ export class RinspaceAgentModel implements AgentModel {
 			projectedRequest,
 		);
 		const body = JSON.stringify({ operationKey, ...projectedRequest });
-		if (new TextEncoder().encode(body).byteLength > TURN_LIMIT) {
+		const size = byteSize(body);
+		this.trace?.record('context', Date.now() - start, size);
+		if (size > TURN_LIMIT) {
 			throw new Error('Agent turn exceeds the browser request limit');
 		}
+		request.signal?.throwIfAborted();
+		if (this.deferred?.key === operationKey) {
+			const ms = Math.min(30000, this.deferred.after - Date.now());
+			if (ms > 0) await new Promise<void>((resolve, reject) => {
+				const stop = () => { clearTimeout(timer); reject(request.signal?.reason ?? new Error('已取消')); };
+				const timer = setTimeout(() => { request.signal?.removeEventListener('abort', stop); resolve(); }, ms);
+				request.signal?.addEventListener('abort', stop, { once: true });
+			});
+			this.deferred = undefined;
+			request.signal?.throwIfAborted();
+		}
+		if (operationKey === this.uncertainOperation && this.recover) {
+			// The SDK may retry after losing a response. Consult the server first.
+			// Only a complete text receipt can replace the original response.
+			const lookup = Date.now();
+			const receipt = await this.recover(operationKey, request.signal);
+			this.trace?.record('recover', Date.now() - lookup);
+			request.signal?.throwIfAborted();
+			if (receipt) {
+				yield* this.complete(requireResponse(receipt), instruction);
+				return;
+			}
+		}
+		this.uncertainOperation = operationKey;
+		if (instruction) this.delivery?.({ type: 'dispatch', id: instruction, operationId: operationKey });
 		let result: Response;
+		const sent = Date.now();
 		try {
 			result = await fetch(
 				`/rinspace/api/editor/v1/agent/runs/${encodeURIComponent(this.runId)}/turns`,
@@ -233,7 +336,8 @@ export class RinspaceAgentModel implements AgentModel {
 					cache: 'no-store',
 					signal: request.signal,
 					headers: {
-						Accept: 'application/json',
+						Accept: this.preview ? 'application/x-ndjson' : 'application/json',
+						...(this.trace?.active && this.preview ? { 'X-Rinspace-Agent-Timing': '1' } : {}),
 						'Content-Type': 'application/json',
 						'X-Rinspace-CSRF': session.csrfToken,
 					},
@@ -245,21 +349,51 @@ export class RinspaceAgentModel implements AgentModel {
 			yield retryableTurnFailure('连接琳时网络出错，请稍后再试。');
 			return;
 		}
+		this.trace?.record('dispatch', Date.now() - sent);
 		if (result.status >= 500 && result.status <= 599) {
 			const problem = await rinspaceAgentProblem(result, 'turn');
 			yield retryableTurnFailure(problem.message);
 			return;
 		}
-		if (!result.ok) throw await rinspaceAgentProblem(result, 'turn');
-		let rawResponse: unknown;
+		if (!result.ok) {
+			const problem = await rinspaceAgentProblem(result, 'turn');
+			if (problem instanceof TemporaryRateLimit) {
+				this.deferred = { key: operationKey, after: Date.now() + problem.delayMs };
+				yield retryableTurnFailure(problem.message);
+				return;
+			}
+			// Only a definite rejection can go back into the composer.
+			// A timeout or idempotency conflict may already have a receipt.
+			if ([400, 401, 402, 403, 404, 413, 422, 429].includes(result.status)) {
+				this.uncertainOperation = undefined;
+				if (instruction) this.delivery?.({ type: 'rejected', id: instruction });
+			}
+			throw problem;
+		}
+		let rawResponse: unknown, first = true;
 		try {
-			rawResponse = await readBoundedResponse(result);
+			rawResponse = result.headers.get('Content-Type')?.split(';')[0].trim() === 'application/x-ndjson'
+				? await readTurnStream(result, operationKey, request.signal, value => {
+					if (first && value?.phase === 'answer') {
+						first = false;
+						this.trace?.record('first', Date.now() - sent);
+					}
+					this.preview?.(value);
+				}, this.trace?.timing)
+				: await readBoundedResponse(result);
+			request.signal?.throwIfAborted();
 		} catch (error) {
 			if (request.signal?.aborted || !(error instanceof TypeError)) throw error;
 			yield retryableTurnFailure('琳的回复中断了，请稍后再试。');
 			return;
 		}
-		const response = requireResponse(rawResponse);
+		this.trace?.record('response', Date.now() - sent);
+		yield* this.complete(requireResponse(rawResponse), instruction);
+	}
+
+	private *complete(response: ValidatedRinspaceTurnResponse, instruction?: string): Generator<AgentModelEvent> {
+		this.uncertainOperation = undefined;
+		if (instruction) this.delivery?.({ type: 'confirmed', id: instruction });
 		if (response.text) yield { type: 'text-delta', text: response.text };
 		for (const call of response.toolCalls ?? []) {
 			yield {

@@ -3,9 +3,36 @@
   "upstreamCommit": "d10e020a7c6452c83dedebf943615dcecfe65919",
   "patches": [
     {
+      "id": "scoped-build-cancellation",
+      "files": ["src/contexts/LaTeXContext.tsx", "src/contexts/TypstContext.tsx", "src/types/latex.ts", "src/types/typst.ts"],
+      "purpose": "Attach cancellation to the specific compile generation. A caller may disable remote Typst content for that invocation but cannot override an air gap.",
+      "tests": ["tests/unit/extras/agents/RinspaceAgentCompile.test.ts"],
+      "upstreamIssue": null,
+      "removalCondition": "Upstream supports abort signals and per-call restrictions in both compiler contexts.",
+      "integrationStatus": "Local candidate, pending full browser acceptance."
+    },
+    {
+      "id": "conditional-asset-removal",
+      "files": ["src/services/FileStoreService.ts"],
+      "purpose": "Check the imported asset bytes and synchronously inspect consumers in the same IndexedDB transaction before an optional undo.",
+      "tests": ["tests/services/FileStoreServiceConditionalStructure.test.ts"],
+      "upstreamIssue": null,
+      "removalCondition": "Upstream supports guarded asset removal in a single project transaction.",
+      "integrationStatus": "Local candidate, pending release acceptance."
+    },
+    {
+      "id": "agent-keyboard-invocation",
+      "files": ["src/components/agent/AgentPanelHost.tsx", "src/plugins/PluginInterface.ts"],
+      "purpose": "Allow an available agent plugin to open its lazy panel on a keyboard command. Ignore composing, repeated and already handled events. Scope invocations to the current project and account.",
+      "tests": ["tests/components/AgentPanelHost.test.tsx", "tests/components/RinspaceAgentPanel.test.tsx"],
+      "upstreamIssue": null,
+      "removalCondition": "Upstream supplies a keyboard activation API for lazy auxiliary panels.",
+      "integrationStatus": "Candidate for local plugin checks."
+    },
+    {
       "id": "git-verified-worktree",
       "files": ["src/services/GitService.ts"],
-      "purpose": "Let integrations verify each original and final blob before staging and pin the inspected tree to exclude concurrent changes. Ordinary manual commits keep their existing flow.",
+      "purpose": "Let integrations verify each original and final blob before staging and pin the inspected tree to exclude concurrent changes. An optional preview constrains the branch, HEAD, paths and active project before staging and committing. Ordinary manual commits keep their existing flow.",
       "tests": ["tests/services/GitServiceFastForward.test.ts", "tests/services/GitService.test.ts"],
       "upstreamIssue": null,
       "removalCondition": "Upstream supplies conditional commits with a validated file set and immutable tree.",

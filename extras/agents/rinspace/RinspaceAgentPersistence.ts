@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { sensitiveData } from './RinspaceAgentPrivacy';
 import type { AgentMessage, AgentUsage } from '@rinspacehq/cline-embed';
 import {
 	isRinspaceAgentCallId,
@@ -168,7 +169,10 @@ export function loadAgentState(
 		const raw = sessionStorage.getItem(key(actorId, projectId));
 		if (!raw || new TextEncoder().encode(raw).byteLength > MAX_BYTES)
 			return null;
-		const value = JSON.parse(raw) as Partial<PersistedRinspaceAgentState>;
+		const value = JSON.parse(raw) as Partial<PersistedRinspaceAgentState> & {expiresAt?:number};
+		if(sensitiveData(value)||value.expiresAt!==undefined&&(!Number.isFinite(value.expiresAt)||value.expiresAt<=Date.now())){
+			sessionStorage.removeItem(key(actorId,projectId));return null;
+		}
 		if (
 			(value.version !== undefined && value.version !== VERSION) ||
 			!value.runId?.trim() ||
@@ -201,7 +205,8 @@ export function saveAgentState(
 	state: PersistedRinspaceAgentState,
 ): void {
 	try {
-		const raw = JSON.stringify({ ...state, version: VERSION });
+		if (sensitiveData(state)) return;
+		const raw = JSON.stringify({ ...state, version: VERSION, expiresAt:Date.now()+7*86400000 });
 		if (new TextEncoder().encode(raw).byteLength > MAX_BYTES) return;
 		sessionStorage.setItem(key(actorId, projectId), raw);
 	} catch {

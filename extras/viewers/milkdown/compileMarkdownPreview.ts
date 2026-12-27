@@ -84,6 +84,7 @@ export async function compileMarkdownProjectPreview(
 	files: ReadonlyMap<string, string>,
 	isBook: boolean,
 	enabledPlugins: Set<string>,
+	signal?: AbortSignal,
 ): Promise<MarkdownPreviewCompileResult> {
 	const path = entry.replace(/^\//, '');
 	const source = files.get(path);
@@ -92,8 +93,11 @@ export async function compileMarkdownProjectPreview(
 		? parseMarkdownBookCatalog(source, new Set(files.keys())).chapters.map(value => value.path)
 		: [path];
 	const results: MarkdownPreviewCompileResult[] = [];
-	for (const chapter of chapters)
+	for (const chapter of chapters) {
+		signal?.throwIfAborted();
 		results.push(await compileMarkdownPreview(files.get(chapter)!, chapter, enabledPlugins));
+	}
+	signal?.throwIfAborted();
 	return {
 		outputBytes: results.reduce((total, value) => total + value.outputBytes, 0),
 		log: `${isBook ? `Book catalog and ${chapters.length} chapter file(s) checked.\n` : ''}${results.map(value => value.log).join('\n')}`,

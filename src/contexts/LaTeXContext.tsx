@@ -102,10 +102,18 @@ export const LaTeXProvider: React.FC<LaTeXProviderProps> = ({ children }) => {
 	const compileDocument = async (
 		mainFileName: string,
 		format: LaTeXOutputFormat = currentFormat,
+		options?: { signal?: AbortSignal },
 	): Promise<void> => {
 		if (compileInProgressRef.current) return;
 
+		if (options?.signal?.aborted) return;
 		const requestId = ++requestRef.current;
+		const cancel = () => {
+			if (requestId !== requestRef.current) { detach(); return; }
+			stopCompilation();
+		};
+		const detach = () => options?.signal?.removeEventListener('abort', cancel);
+		options?.signal?.addEventListener('abort', cancel, { once: true });
 		compileInProgressRef.current = true;
 
 		try {
@@ -114,10 +122,11 @@ export const LaTeXProvider: React.FC<LaTeXProviderProps> = ({ children }) => {
 				await latexService.initialize(engineToUse);
 			}
 
-			if (requestId !== requestRef.current) return;
+			if (requestId !== requestRef.current) { detach(); return; }
 		} catch (error) {
-			if (requestId !== requestRef.current) return;
+			if (requestId !== requestRef.current) { detach(); return; }
 			compileInProgressRef.current = false;
+			detach();
 			throw error;
 		} finally {
 			if (requestId === requestRef.current) {
@@ -125,7 +134,7 @@ export const LaTeXProvider: React.FC<LaTeXProviderProps> = ({ children }) => {
 			}
 		}
 
-		if (requestId !== requestRef.current) return;
+		if (requestId !== requestRef.current) { detach(); return; }
 
 		setIsCompiling(true);
 		setCompileError(null);
@@ -141,7 +150,7 @@ export const LaTeXProvider: React.FC<LaTeXProviderProps> = ({ children }) => {
 				format,
 			);
 
-			if (requestId !== requestRef.current) return;
+			if (requestId !== requestRef.current) { detach(); return; }
 
 			setCompileLog(result.log);
 			if (result.status === 0 && result.pdf) {
@@ -192,7 +201,7 @@ export const LaTeXProvider: React.FC<LaTeXProviderProps> = ({ children }) => {
 				popoutViewerService.sendCompileResult(result.status, result.log);
 			}
 		} catch (error) {
-			if (requestId !== requestRef.current) return;
+			if (requestId !== requestRef.current) { detach(); return; }
 
 			setCompileError(
 				error instanceof Error ? error.message : t('Unknown error'),
@@ -205,6 +214,7 @@ export const LaTeXProvider: React.FC<LaTeXProviderProps> = ({ children }) => {
 				error instanceof Error ? error.message : t('Unknown error'),
 			);
 		} finally {
+			detach();
 			if (requestId === requestRef.current) {
 				setIsCompiling(false);
 				compileInProgressRef.current = false;

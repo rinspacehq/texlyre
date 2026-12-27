@@ -11,6 +11,7 @@ export function RinspaceAgentBill({ bill, stale }: { bill: RinspaceAgentBilling 
 		{settled && bill.pendingTurns > 0 && <p>{bill.pendingTurns} 回合尚未结算，未计入以上金额</p>}
 		{bill.turns.map((turn) => <details key={turn.operationId}>
 			<summary>第 {turn.iteration} 回合 · {turn.goodnessChargedSg} 善功</summary>
+			{turn.reservedSg !== undefined && <p>预留 {turn.reservedSg} · 实扣 {turn.goodnessChargedSg} · 返还 {turn.releasedSg} 善功</p>}
 			<p>输入 {turn.inputTokens} · 缓存输入 {turn.cachedInputTokens} · 输出 {turn.outputTokens} token</p>
 			<p>成本 {formatAgentCny(turn.providerCostCnyMicros)} · 收入 {formatAgentCny(turn.goodnessRevenueCnyMicros)} · 利润 {formatAgentCny(turn.profitCnyMicros)}</p>
 			<p>回执 {turn.requestId}</p><p>SHA-256 {turn.receiptSha256}</p>

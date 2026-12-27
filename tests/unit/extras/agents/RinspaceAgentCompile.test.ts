@@ -21,7 +21,7 @@ function createState(): RinspaceAgentCompileState {
 		compileMarkdown: jest.fn(async (mainFile) => ({
 			compilerId: 'milkdown-preview',
 			mainFile,
-			status: 'success',
+			status: 'success' as const,
 			error: null,
 			log: 'Markdown preview ready',
 			outputBytes: 80,
@@ -175,4 +175,100 @@ test('rejects an already running compiler and an invalid managed build', async (
 		getState: () => invalid,
 		resolveCompiler: () => ({ id: 'internal:latex' }),
 	})).rejects.toThrow('Invalid rinspace.yaml');
+});
+
+test('an unrelated status update cannot promote an older build', async () => {
+	let state = createState();
+	state.diagnostics = [{ id: 'latex', status: 'success', error: null, log: 'old' }];
+	state.compileLatex = async () => {
+		state = { ...state, revision: 2, diagnostics: [
+			...state.diagnostics, { id: 'typst', status: 'error', error: 'unrelated', log: '' },
+		] };
+	};
+	await expect(compileConfiguredProject({
+		getState: () => state,
+		resolveCompiler: () => ({ id: 'internal:latex' }),
+		wait: async () => undefined,
+		maxPollAttempts: 1,
+	})).rejects.toThrow('did not publish');
+});
+
+test('a repeat build may produce the same log but a fresh compiler generation', async () => {
+	let state = createState();
+	state.generation = () => 1;
+	state.diagnostics = [{ id: 'latex', status: 'success', error: null, log: 'unchanged' }];
+	state.compileLatex = async () => { state = { ...state, revision: 2, generation: () => 2 }; };
+	await expect(compileConfiguredProject({
+		getState: () => state, resolveCompiler: () => ({ id: 'internal:latex' }), maxPollAttempts: 1,
+	})).resolves.toMatchObject({ status: 'success' });
+});
+
+test('page references require a newly published, active map and a verified reverse lookup', async () => {
+	const { watchMap } = await import('@extras/agents/rinspace/RinspaceAgentPreview');
+	let publish = () => {};
+	const remove = jest.fn();
+	const service = {
+		addListener: (listener: () => void) => { publish = listener; return remove; },
+		isAvailable: () => true, clear: () => {}, getMainFilePath: () => '/书/主.tex',
+		forward: () => ({ page: 5, rects: [{ x: 1, y: 2, width: 2, height: 4 }] }),
+		reverse: jest.fn(() => ({ file: '章.tex', line: 3 })),
+	};
+	const watcher = watchMap(service);
+	const stale = watcher.bind('/书/主.tex', () => true);
+	publish();
+	expect(stale('书/章.tex', 3)).toBeUndefined();
+	const locate = watcher.bind('/书/主.tex', () => true);
+	expect(locate('书/章.tex', 3)).toEqual({ page: 5, file: '书/章.tex', line: 3 });
+	expect(service.reverse).toHaveBeenCalledWith(5, 2, 4);
+	expect(locate('别处/章.tex', 3)).toBeUndefined();
+	expect(watcher.bind('别的入口.tex', () => true)('书/章.tex', 3)).toBeUndefined();
+	expect(watcher.bind('书/主.tex', () => false)('书/章.tex', 3)).toBeUndefined();
+	publish();
+	expect(locate('书/章.tex', 3)).toBeUndefined();
+	watcher.dispose();
+	expect(remove).toHaveBeenCalledTimes(1);
+});
+
+
+test('bounded compiler cancels exactly this generation and does not claim a late result', async () => {
+	const { AgentBuildRunner } = await import('@extras/agents/rinspace/RinspaceAgentCompile');
+	const notify = jest.fn();
+	const runner = new AgentBuildRunner(notify);
+	const state = createState();
+	const abort = new AbortController();
+	let seen: AbortSignal | undefined;
+	state.compileLatex = async (_, signal) => {
+		seen = signal;
+		await new Promise<void>(done => signal?.addEventListener('abort', () => done()));
+	};
+	const opts = { getState: () => state, resolveCompiler: () => ({ id: 'internal:latex' }) };
+	const task = runner.run({ ...opts, signal: abort.signal });
+	await expect(runner.run(opts)).rejects.toThrow('已有');
+	abort.abort();
+	await expect(task).rejects.toThrow('取消');
+	expect(seen?.aborted).toBe(true);
+	expect(notify.mock.calls).toEqual([[true], [false]]);
+	await expect(runner.run({ ...opts, resolveCompiler: () => ({ id: 'plugin:external' }) })).rejects.toThrow('内置');
+	expect(state.compileExternal).not.toHaveBeenCalled();
+	state.metadata!.mainFile = '../other/main.tex';
+	await expect(runner.run(opts)).rejects.toThrow('范围');
+});
+
+test('a hung build expires even if a host fails to resolve', async () => {
+	const { AgentBuildRunner } = await import('@extras/agents/rinspace/RinspaceAgentCompile');
+	const state = createState();
+	state.compileLatex = async () => new Promise(() => {});
+	const runner = new AgentBuildRunner(() => {}, 12);
+	await expect(runner.run({ getState: () => state, resolveCompiler: () => ({ id: 'internal:latex' }) })).rejects.toThrow('超时');
+});
+
+test('versioned preview distinguishes missing images, overflow and textless pages', async () => {
+	const { layoutWarnings, inspectPage } = await import('@extras/agents/rinspace/RinspaceAgentLayout');
+	expect(layoutWarnings("LaTeX Warning: File 'fig.png' not found on input line 2.\nOverfull \\hbox at lines 6--7",'main.tex')
+		.map(x => x.source?.line)).toEqual([2,6]);
+	const blocks = [{ value:'A title', x:20, y:15, w:77, h:16 }, { value:'x', x:93, y:40, w:20, h:12 }];
+	const expected = { title:'B title', header:'required', contents:'Chapter' };
+	expect(inspectPage(1,100,120,blocks,expected)).toHaveLength(3);
+	expect(inspectPage(2,100,120,blocks,expected)[0].reason).toContain('页眉');
+	expect(inspectPage(1,100,120,[],expected)[0].reason).toContain('无可核对');
 });

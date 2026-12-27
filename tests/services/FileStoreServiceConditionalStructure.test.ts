@@ -183,3 +183,19 @@ test('conditionally imports a binary asset without overwriting a competing image
 	expect(new Uint8Array((await first.getFileByPath('/assets/images/image.png'))?.content as ArrayBuffer)).toEqual(new Uint8Array(bytes));
 	await expect(first.createTextFileIfAbsent({ ...asset, path: '/binary.txt' })).rejects.toThrow('Only UTF-8');
 });
+
+test('conditional image removal keeps edited and referenced files and never races another tab', async () => {
+	jest.spyOn(global, 'structuredClone').mockImplementation(value => deserialize(serialize(value)));
+	const data = new Uint8Array([137, 80, 78, 71]).buffer;
+	const path = '/assets/diagram.png';
+	const asset: FileNode = { id: 'art', path, name: 'diagram.png', isBinary: true, type: 'file', content: data, lastModified: 1 };
+	expect((await first.createFileIfAbsent(asset)).status).toBe('created');
+	const unused = (file?: FileNode) => !String(file?.content).includes('diagram');
+	expect((await first.deleteAssetIfUnchanged('art', path, new Uint8Array([1, 2, 3, 4]).buffer, unused)).status).toBe('conflict');
+	await second.createTextFileIfAbsent(textFile('source', '/main.md', '![](assets/diagram.png)'));
+	expect((await first.deleteAssetIfUnchanged('art', path, data, unused)).status).toBe('conflict');
+	expect(await first.getFileByPath(path)).toBeTruthy();
+	await second.deleteTextFileIfUnchanged('source', '/main.md', '![](assets/diagram.png)');
+	expect((await first.deleteAssetIfUnchanged('art', path, data, () => false)).status).toBe('conflict');
+	expect((await first.deleteAssetIfUnchanged('art', path, data, unused)).status).toBe('updated');
+});

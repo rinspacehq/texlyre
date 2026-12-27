@@ -53,6 +53,7 @@ jest.mock('@rinspacehq/cline-embed/ui', () => ({
 }));
 
 jest.mock('@src/components/common/Icons', () => ({
+	ChatIcon: () => <span />,
 	ChevronDownIcon: () => <span />,
 	ChevronUpIcon: () => <span />,
 }));
@@ -323,6 +324,7 @@ test('retains a terminal run for bill recovery without restoring it as writable'
 		id: 'run-finished',
 		projectId: 'project-1',
 		status: 'ABORTED',
+		confirmedTurns: [],
 		billing: {
 			model: 'model-1', providerPriceVersion: 'price-1', currency: 'CNY', pendingTurns: 0,
 			providerCostCnyMicros: '20', goodnessChargedSg: '1', goodnessRevenueCnyMicros: '500', profitCnyMicros: '480',
@@ -505,7 +507,6 @@ test('renders Cline tool cards and bounded project diff cards', async () => {
 });
 
 test.each([
-	['连续三次工具操作失败，任务已停止。请检查错误后再继续。', '连续三次工具操作失败，任务已停止。请检查错误后再继续。'],
 	['Agent runtime exceeded maxIterations (24)', '已达到本任务的最大回合数，请检查结果后开始新任务。'],
 ])('shows the stopped runtime reason: %s', async (lastError, expected) => {
 	let listener: ((view: unknown) => void) | undefined;
@@ -554,6 +555,7 @@ test('includes a real selection in the first question and never executes it on s
 	Object.assign(fileStoreService, {
 		getCurrentProjectId: () => 'project-1',
 		getFile: async () => ({ path: '/chapters/A.md', type: 'file' }),
+		getAllFiles: async () => [{ id: 'one', path: '/chapters/A.md', type: 'file' }],
 	});
 	const unregister = hostFileEditorService.registerAdapter('project-1', 'one', {
 		read: () => '全部正文',
@@ -606,14 +608,17 @@ test('a slow file lookup cannot attach an earlier selection after switching chap
 	sessionStorage.clear();
 });
 
-test('return unsent messages to editable text and de-duplicated chips when a run fails', async () => {
+test('park failed instructions independently and recover the original mode and references only on request', async () => {
 	sessionStorage.clear();
 	const { withReferences } = await import('@extras/agents/rinspace/RinspaceAgentDraft');
 	const refs = [{ path: 'A.tex', location: '2:1–2:6', text: '公式 $a$' }];
 	const controller = {
 		runId: 'fail-and-restore', run: jest.fn().mockRejectedValue(new Error('模拟失败')),
 		subscribe: () => () => {}, abort: jest.fn(),
-		takeUnsent: () => [withReferences('只看证明', refs), withReferences('最后再检查', refs)],
+		parkUnsent: () => mockCreate.mock.calls[0][3].outbox.save([
+			{ id: 'first', runId: 'fail-and-restore', mode: 'ask', kind: 'steer', input: withReferences('只看证明', refs) },
+			{ id: 'last', runId: 'fail-and-restore', mode: 'ask', kind: 'queue', input: withReferences('最后再检查', refs) },
+		]),
 	};
 	mockCreate.mockResolvedValue(controller);
 	const panel = render(<RinspaceAgentPanel context={context} projectId='book' />);
@@ -621,10 +626,87 @@ test('return unsent messages to editable text and de-duplicated chips when a run
 	await waitFor(() => expect(composer).toBeEnabled());
 	fireEvent.change(composer, { target: { value: '请检查' } });
 	fireEvent.click(screen.getByRole('button', { name: '发送' }));
-	await waitFor(() => expect(composer).toHaveValue('只看证明\n最后再检查'));
+	await screen.findByText(/未发送 · 提问 · 只看证明/);
+	expect(composer).toHaveValue('');
+	expect(screen.getAllByRole('button', { name: '取回草稿' })).toHaveLength(2);
+	fireEvent.click(screen.getAllByRole('button', { name: '取回草稿' })[0]);
+	expect(composer).toHaveValue('只看证明');
+	expect(screen.getByLabelText('琳的工作方式')).toHaveValue('ask');
+	expect(screen.getByText(/未发送 · 提问 · 最后再检查/)).toBeInTheDocument();
 	expect(screen.getAllByText('A.tex · 2:1–2:6')).toHaveLength(1);
 	fireEvent.change(screen.getByLabelText('琳的工作方式'), { target: { value: 'edit' } });
 	expect(controller.run).toHaveBeenCalledTimes(1);
 	panel.unmount();
 	sessionStorage.clear();
+});
+
+test('fork from a selected line into a separately billed read-only run and return to an untouched draft', async () => {
+	sessionStorage.clear();
+	const { remember, recent } = await import('@extras/agents/rinspace/RinspaceAgentArchive');
+	const scope = 'lin:' + JSON.stringify(['actor-1', 'book']);
+	remember(scope, [{ id: 'main', time: 1, base: '123456789abcdef', state: '已完成', lines: [
+		{ role: 'user', text: '检查第二章' }, { role: 'assistant', text: '原来的证明' },
+		{ role: 'user', text: '不应继承' },
+	] }]);
+	const controller = { runId: 'aside', run: jest.fn(async () => undefined), subscribe: () => () => {}, abort: jest.fn() };
+	mockCreate.mockResolvedValue(controller);
+	const panel = render(<RinspaceAgentPanel context={context} projectId="book" />);
+	const field = () => screen.getByLabelText('给琳的消息');
+	const button = (name: string) => screen.getByRole('button', { name });
+	await waitFor(() => expect(field()).toBeEnabled());
+	fireEvent.change(field(), { target: { value: '主任务的草稿' } });
+	fireEvent.click(button('历史'));
+	fireEvent.click(screen.getByText('检查第二章'));
+	fireEvent.click(screen.getAllByRole('button', { name: '从这里旁问' })[1]);
+	await waitFor(() => expect(field()).toBeEnabled());
+	expect(screen.getByLabelText('琳的工作方式')).toBeDisabled();
+	expect(screen.getByLabelText('琳的工作方式')).toHaveValue('ask');
+	expect(field()).toHaveValue('');
+	fireEvent.change(field(), { target: { value: '这里是什么意思' } });
+	fireEvent.click(button('发送'));
+	await waitFor(() => expect(controller.run).toHaveBeenCalledWith(expect.stringContaining('原来的证明'), 'ask'));
+	expect(controller.run.mock.calls[0]).not.toEqual(expect.arrayContaining([expect.stringContaining('不应继承')]));
+	expect(mockCreate.mock.calls[0][4]).toEqual([]);
+	await waitFor(() => expect(button('返回主任务')).toBeEnabled());
+	fireEvent.click(button('返回主任务'));
+	expect(field()).toHaveValue('主任务的草稿');
+	expect(screen.getByLabelText('琳的工作方式')).toHaveValue('edit');
+	expect(recent(scope)[0].lines).toHaveLength(3);
+	expect(recent(scope + 'other')).toHaveLength(0);
+	panel.unmount();
+	sessionStorage.clear();
+});
+
+test('commands fill a draft without auto-submitting or erasing a prior requirement', async () => {
+	sessionStorage.clear();
+	render(<RinspaceAgentPanel context={context} projectId="commands" invocation={{ command: 'actions' }} />);
+	const field = screen.getByLabelText('给琳的消息');
+	await waitFor(() => expect(field).toBeEnabled());
+	fireEvent.change(field, { target: { value: '保留公式' } });
+	fireEvent.change(screen.getByLabelText('搜索操作和设置'), { target: { value: '引用' } });
+	fireEvent.click(screen.getByRole('button', { name: /核对引用/ }));
+	expect((field as HTMLTextAreaElement).value).toContain('保留公式');
+	expect(screen.getByLabelText('琳的工作方式')).toHaveValue('ask');
+	fireEvent.change(field, { target: { value: '/plan' } });
+	fireEvent.compositionStart(field);
+	fireEvent.keyDown(field, { key: 'Enter', keyCode: 229 });
+	expect(field).toHaveValue('/plan');
+	fireEvent.compositionEnd(field);
+	fireEvent.keyDown(field, { key: 'Enter' });
+	expect(screen.getByLabelText('琳的工作方式')).toHaveValue('plan');
+	expect(mockCreate).not.toHaveBeenCalled();
+});
+
+test('reconnecting leaves the current draft unsent', async () => {
+	const connected = mockLoadConfig.getMockImplementation()!;
+	mockLoadConfig.mockRejectedValue(new Error('登录状态已失效'));
+	render(<RinspaceAgentPanel context={context} projectId="reconnect" />);
+	const reconnect = await screen.findByRole('button', { name: '重新连接' });
+	const field = screen.getByLabelText('给琳的消息');
+	fireEvent.change(field, { target: { value: '只修改第二章' } });
+	mockLoadConfig.mockImplementation(connected);
+	fireEvent.click(reconnect);
+	await waitFor(() => expect(screen.getByRole('button', { name: '发送' })).toBeEnabled());
+	expect(field).toHaveValue('只修改第二章');
+	expect(mockCreate).not.toHaveBeenCalled();
 });

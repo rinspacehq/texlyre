@@ -536,7 +536,11 @@ class GitService {
 		message: string,
 		user: User | null,
 		verify?: VerifyCommitChange,
+		expected?: { head: string | null; branch: string; paths: string[]; active: () => boolean },
 	): Promise<string> {
+		if (expected && (!verify || !expected.active() || !(await this.isInitialized(projectId)))) {
+			throw new Error('Commit preview expired.');
+		}
 		if (!(await this.isInitialized(projectId))) {
 			await this.initialize(projectId);
 		}
@@ -545,6 +549,12 @@ class GitService {
 		if (!trimmedMessage) throw new Error('Commit message is required');
 		const base = await this.getHeadOid(projectId);
 		const changes = await this.getChangesFromRef(projectId, base);
+		const validPreview = async () => !expected ||
+			(base === expected.head && expected.paths.length === changes.length &&
+				changes.every(change => expected.paths.includes(change.path)) &&
+				expected.branch === await this.getCurrentBranch(projectId) &&
+				base === await this.getHeadOid(projectId) && expected.active());
+		if (!await validPreview()) throw new Error('Commit preview expired.');
 		if (!changes.length) {
 			throw new Error('There are no changes to commit');
 		}
@@ -566,6 +576,7 @@ class GitService {
 				if (after) expected.set(path, (await git.hashBlob({ object: after })).oid);
 				else expected.delete(path);
 			}
+			if (!await validPreview()) throw new Error('Commit preview expired.');
 			await this.stageAll(projectId, new Set(changes.map(change => change.path)));
 			const candidate = await git.commit({ ...commit, noUpdateBranch: true });
 			const actual = await this.readCommitFileMap(projectId, candidate);
@@ -577,6 +588,7 @@ class GitService {
 		} else {
 			await this.stageAll(projectId);
 		}
+		if (!await validPreview()) throw new Error('Commit preview expired.');
 		const oid = await git.commit({ ...commit, ...(tree ? { tree } : {}) });
 		await this.setWorktreeBase(projectId, oid);
 		await fileSystem.flush();

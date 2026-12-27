@@ -24,5 +24,13 @@ export class AgentCommitScope {
 		}
 	};
 
+	snapshot() {
+		const frozen = new AgentCommitScope();
+		for (const [path, change] of this.writes) frozen.writes.set(path, change);
+		return frozen;
+	}
+
+	get size() { return this.writes.size; }
+
 	clear() { this.writes.clear(); }
 }

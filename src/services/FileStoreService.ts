@@ -1589,6 +1589,30 @@ export class FileStoreService {
 		expectedPath: string,
 		expectedContent: string,
 	): Promise<ConditionalFileStructureUpdate> {
+		return this.deleteFileIfUnchanged(id, expectedPath, file => this.textContent(file) === expectedContent);
+	}
+
+	/** Recheck a newly imported asset and its possible consumers in one write transaction. */
+	async deleteAssetIfUnchanged(
+		id: string, expectedPath: string, expectedContent: ArrayBuffer,
+		unused: (file?: FileNode) => boolean,
+	): Promise<ConditionalFileStructureUpdate> {
+		const expected = new Uint8Array(expectedContent.slice(0));
+		return this.deleteFileIfUnchanged(id, expectedPath, file => {
+			// IndexedDB values can come from another realm. Check the binary type
+			// without depending on this window's ArrayBuffer constructor.
+			if (!file.isBinary || !file.content || typeof file.content === 'string' ||
+				Object.prototype.toString.call(file.content) !== '[object ArrayBuffer]' ||
+				file.content.byteLength !== expected.byteLength) return false;
+			const actual = new Uint8Array(file.content);
+			return actual.every((byte, i) => byte === expected[i]);
+		}, unused);
+	}
+
+	private async deleteFileIfUnchanged(
+		id: string, expectedPath: string, matches: (file: FileNode) => boolean,
+		unused?: (file?: FileNode) => boolean,
+	): Promise<ConditionalFileStructureUpdate> {
 		if (!this.db) await this.initialize();
 		const db = this.requireDb();
 		const projectId = this.projectId;
@@ -1605,10 +1629,27 @@ export class FileStoreService {
 				if (
 					source.type !== 'file' ||
 					source.path !== expectedPath ||
-					this.textContent(source) !== expectedContent
+					!matches(source)
 				) {
 					await tx.done;
 					return { status: 'conflict' } as const;
+				}
+				if (unused) {
+					let cursor = await tx.store.openCursor();
+					let count = 0;
+					while (cursor) {
+						const candidate = cursor.value as FileNode;
+						if (++count > 2048 || (candidate.id !== id && !candidate.isDeleted && candidate.type === 'file' && !unused(candidate))) {
+							await tx.done;
+							return { status: 'conflict' } as const;
+						}
+						cursor = await cursor.continue();
+					}
+					this.assertDeletionScope(db, projectId);
+					if (!unused()) {
+						await tx.done;
+						return { status: 'conflict' } as const;
+					}
 				}
 				previous = { ...source };
 				const next: FileNode = {
