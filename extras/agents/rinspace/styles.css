@@ -384,6 +384,21 @@
 .lin-review-head,.lin-review header,.lin-pending,.lin-history-actions,.lin-history-row { justify-content: space-between; overflow-wrap: anywhere; }
 .lin-review-actions { flex: none; }
 .lin-review section { margin: 0 0 .5rem; }
+/* The workbench's page header spans the viewport. Review actions and plan
+   checkboxes must stay within their own scrollable sidebar section. */
+.rinspace-agent .lin-review header {
+	position: static;
+	width: auto;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	flex-wrap: wrap;
+}
+.rinspace-agent .lin-review header > :is(label, b) {
+	min-inline-size: 0;
+	max-inline-size: 100%;
+	overflow-wrap: anywhere;
+}
 .lin-review pre { padding: .35rem; white-space: pre-wrap; margin: .2rem 0; }
 .lin-before { background: color-mix(in srgb, var(--pico-del-color, #b83b46) 11%, transparent); }
 .lin-after { background: color-mix(in srgb, var(--pico-ins-color, #259363) 11%, transparent); }
@@ -405,7 +420,7 @@
 .lin-steps section { border-top: 1px solid var(--accent-border); padding-block: .25rem; }
 .lin-steps summary { overflow-wrap: anywhere; }
 .lin-steps label { margin: 0; }
-.lin-steps :is(textarea, input) { color: inherit; background: var(--pico-background); }
+.lin-steps :is(textarea, input:not([type="checkbox"])) { color: inherit; background: var(--pico-background); }
 .lin-preview { max-height: min(11rem, 20dvh); overflow-y: auto; overflow-wrap: anywhere; white-space: pre-wrap; padding-inline: .65rem; }
 .lin-preview small { opacity: .8; }
 .lin-sources { display: flex; flex-wrap: wrap; gap: .25rem .65rem; }
@@ -424,7 +439,10 @@
 .rinspace-agent :is(.lin-review pre,.lin-file-picker,.lin-history) { white-space: normal; overflow-wrap: anywhere; }
 .rinspace-agent .lin-review pre { white-space: pre-wrap; }
 .rinspace-agent .lin-file-picker { grid-template-columns: minmax(0, 1fr); }
-.rinspace-agent :is(.lin-file-picker,.lin-review,.lin-steps) input[type="checkbox"] { width: auto; }
+.rinspace-agent :is(.lin-file-picker,.lin-review,.lin-steps) input[type="checkbox"] {
+	width: 16px;
+	min-inline-size: 16px;
+}
 .rinspace-agent :focus-visible { outline: 2px solid var(--pico-primary, currentColor); outline-offset: -2px; }
 .lin-starters, .lin-actions { display: grid; grid-template-columns: minmax(0,1fr); gap: .35rem; padding: .65rem; }
 .rinspace-agent :is(.lin-starters,.lin-actions) button {
@@ -441,7 +459,6 @@
 	.rinspace-agent .lin-follow { display: flex; }
 	.rinspace-agent .lin-input-row > button { margin-inline-start: auto; }
 	.rinspace-agent .lin-context { flex-basis: 100%; }
-	.rinspace-agent .lin-review header { flex-wrap: wrap; }
 	.rinspace-agent :is(.lin-review,.lin-pending,.ui-panel-header) button { min-block-size: 2rem; white-space: normal; }
 }
 @media (prefers-reduced-motion: reduce) {
