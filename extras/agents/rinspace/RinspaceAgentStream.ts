@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { reportedTurnFailure } from './RinspaceAgentProblem';
 import { byteSize } from './RinspaceAgentPrompt';
 
 export type AgentPreview = { phase: 'dispatch' | 'answer'; text: string };
@@ -32,7 +33,12 @@ export async function readTurnStream(response: Response, operation: string, sign
 			pending.delete(next++);
 			if (result !== undefined || [item.phase, item.text, item.error, item.result].filter(v => v !== undefined).length !== 1)
 				throw invalid();
-			if (item.error !== undefined) throw invalid();
+			if (item.error !== undefined) {
+				if (typeof item.error !== 'string' || !/^[A-Z][A-Z0-9_]{0,63}$/.test(item.error) ||
+					typeof item.status !== 'number' || !Number.isInteger(item.status) ||
+					item.status < 400 || item.status > 599 || item.timing !== undefined) throw invalid();
+				throw reportedTurnFailure(item.error);
+			}
 			if (item.phase === 'dispatch' && item.seq === 1) {
 				preview?.({ phase: 'dispatch', text: '' });
 			} else if (typeof item.text === 'string' && item.text.length) {

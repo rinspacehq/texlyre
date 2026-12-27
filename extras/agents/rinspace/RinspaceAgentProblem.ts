@@ -22,6 +22,12 @@ const messages: Partial<Record<string, string>> = {
 	IDEMPOTENCY_CONFLICT: '任务状态已变化，请刷新后重试。',
 };
 
+// A validated error frame is a server response. Throwing TypeError here
+// would classify it as a truncated body and replay a closed operation.
+export function reportedTurnFailure(code: string): Error {
+	return new Error(Object.hasOwn(messages, code) ? messages[code] : messages.DEPENDENCY_UNAVAILABLE);
+}
+
 async function publicProblemCode(response: Response): Promise<{ code: string; shortfall?: number }> {
 	const declared = Number(response.headers?.get?.('content-length') ?? '0');
 	if (Number.isFinite(declared) && declared > BODY_LIMIT) return { code: '' };

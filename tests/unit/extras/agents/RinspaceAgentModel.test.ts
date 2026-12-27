@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { ReadableStream } from 'node:stream/web';
 import { webcrypto } from 'node:crypto';
 import type { AgentModelEvent } from '@rinspacehq/cline-embed';
 
@@ -481,4 +482,25 @@ test('blocks a restored controller after an account switch before reading the pr
 	await expect(collect(model)).rejects.toThrow('登录账号已切换');
 	expect(outline).not.toHaveBeenCalled();
 	expect(fetch).not.toHaveBeenCalled();
+});
+
+test('a reported service failure ends the operation without a retryable disconnect', async () => {
+	(fetch as jest.Mock).mockImplementationOnce(async (_url: string, init: RequestInit) => {
+		const operationId = JSON.parse(String(init.body)).operationKey;
+		const frames = [
+			{ operationId, seq: 1, phase: 'dispatch' },
+			{ operationId, seq: 2, error: 'DEPENDENCY_UNAVAILABLE', status: 503 },
+		];
+		return {
+			...response('', 200, 'application/x-ndjson'),
+			body: new ReadableStream({
+				start(controller) {
+					for (const frame of frames) controller.enqueue(new TextEncoder().encode(JSON.stringify(frame) + '\n'));
+					controller.close();
+				},
+			}),
+		};
+	});
+	await expect(collect(new RinspaceAgentModel('run-1'))).rejects.toThrow('琳暂时不可用，请稍后再试。');
+	expect(fetch).toHaveBeenCalledTimes(1);
 });
