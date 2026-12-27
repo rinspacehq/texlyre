@@ -1,35 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {useEffect,useRef,useState} from 'react';
-import type {inspectWorkspace,RinspaceAgentToolHost} from './RinspaceAgentTools';
-import {sha256} from './RinspaceAgentCommitScope';
-import {goToSource} from './RinspaceAgentSources';
+import type {RinspaceAgentToolHost} from './RinspaceAgentTools';
+import { goToSource } from './RinspaceAgentSourcesModel';
 import {sensitiveData} from './RinspaceAgentPrivacy';
+import { notebook, type Node, type Page } from './RinspaceNotebookModel';
 
-type Snapshot=Awaited<ReturnType<typeof inspectWorkspace>>;
-type Node={path:string;id:string;line:number;digest:string;label:string;links:string[];cycle:boolean};
-type Page={version:string;nodes:Node[];formulas:Node[];incomplete:boolean};
 type Note={version:string;at:number;text:string;location:Node};
-
-export async function notebook(snapshot:Snapshot):Promise<Page>{
-	const nodes:Node[]=[],formulas:Node[]=[];
-	let incomplete=!!(snapshot.skipped||snapshot.unreadable);
-	const files=[...snapshot.articles.values()].sort((a,b)=>a.path.localeCompare(b.path));
-	for(const f of files){
-		const heading=f.rows.find(r=>r.kind==='heading')??f.rows[0];
-		const node={path:f.path,id:f.fileId,line:heading?.line??1,digest:f.contentSha256,
-			label:(heading?.kind==='heading'?heading.text:f.path).slice(0,180),
-			links:f.links,cycle:snapshot.cycles.includes(f.path)};
-		nodes.push(node);
-		for(const row of f.rows){
-			if(!/\$|\\(?:begin\{(?:equation|align|gather)|\[|\(|frac|sum)|#equation\(/.test(row.text))continue;
-			if(formulas.length===200){incomplete=true;break;}
-			formulas.push({...node,line:row.line,links:[],label:row.text.slice(0,700)});
-		}
-	}
-	nodes.sort((a,b)=>(snapshot.order.get(a.path)??Infinity)-(snapshot.order.get(b.path)??Infinity));
-	const version=await sha256(JSON.stringify(nodes.map(n=>[n.path,n.digest,n.links])));
-	return {nodes,formulas,version,incomplete};
-}
 
 export function Notebook({scope,host,disabled}:{scope:string;host:Omit<RinspaceAgentToolHost,'runId'>;disabled:boolean}){
 	const key=scope+':notebook';
@@ -57,7 +33,7 @@ export function Notebook({scope,host,disabled}:{scope:string;host:Omit<RinspaceA
 			return true;
 		}catch{say('本机空间不足，记录未保存。');return false;}
 	};
-	const snapshot=async(action:'refresh'|'note'|'jump',target?:Node)=>{
+	const snapshot=async(action:'refresh'|'note'|'jump',target?:Node,at?:number)=>{
 		if(busy||disabled)return;
 		wait(true);say('');
 		try{
@@ -74,8 +50,8 @@ export function Notebook({scope,host,disabled}:{scope:string;host:Omit<RinspaceA
 			if(action==='jump'){
 				select(target);
 				if(!await goToSource(host.projectId,target))say('原文已变化，请重新计算。');
-			}else if(input.trim()&&!sensitiveData(input)){
-				if(persist([{version:value.version,location:{...target,links:[]},text:input.trim(),at:Date.now()},...notes].slice(0,24)))write('');
+			}else if(at&&input.trim()&&!sensitiveData(input)){
+				if(persist([{version:value.version,location:{...target,links:[]},text:input.trim(),at},...notes].slice(0,24)))write('');
 			}
 		}catch{say('未能核对工作区。');}finally{if(mounted.current)wait(false);}
 	};
@@ -103,7 +79,7 @@ export function Notebook({scope,host,disabled}:{scope:string;host:Omit<RinspaceA
 			{focus&&<section>记录到 {focus.path} · {focus.line}
 				<textarea aria-label="研究记录" value={input} onChange={e=>write(e.target.value)} maxLength={1200}/>
 				<button type="button" disabled={busy||disabled||!input.trim()||sensitiveData(input)}
-					onClick={()=>void snapshot('note',focus)}>保存在本页</button>
+					onClick={()=>void snapshot('note',focus,Date.now())}>保存在本页</button>
 			</section>}
 		</>}
 		{notes.map((n,i)=><section key={n.at}>

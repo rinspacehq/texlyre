@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { allocate, combine, collect, decodeTrial, segments } from '@extras/agents/rinspace/RinspaceAgentTrials';
 import {combineEvents,parsePlan,type Check} from '@extras/agents/rinspace/RinspaceAgentChecks';
-import {validCard} from '@extras/agents/rinspace/RinspaceTaskBoard';
+import { validCard } from '@extras/agents/rinspace/RinspaceTaskBoardModel';
 
 jest.mock('@extras/agents/rinspace/RinspaceAgentRuntime',()=>({}));
 jest.mock('@extras/agents/rinspace/RinspaceAgentBinding',()=>({}));
@@ -38,7 +38,7 @@ test('plan import is data only, and replay never duplicates events or skips gaps
 	expect(()=>combineEvents(old,{...old,commit:'b'.repeat(40)})).toThrow();
 });
 
-import {AgentPermissions} from '@extras/agents/rinspace/RinspaceAgentPermissions';
+import { AgentPermissions } from '@extras/agents/rinspace/RinspaceAgentPermissionsModel';
 test('bounded local approvals cannot authorize publication or cross files or tasks',()=>{
 	jest.useFakeTimers();
 	try{
@@ -63,7 +63,7 @@ test('bounded local approvals cannot authorize publication or cross files or tas
 });
 
 import {clearLocal} from '@extras/agents/rinspace/RinspaceAgentCleanup';
-import {problemArea} from '@extras/agents/rinspace/RinspaceSettings';
+import { problemArea } from '@extras/agents/rinspace/RinspaceSettingsModel';
 test('local diagnostics distinguish recovery actions',()=>{
 	expect(['401','budget','network','503','编译失败'].map(problemArea)).toEqual(['login','budget','network','model','compile']);
 });

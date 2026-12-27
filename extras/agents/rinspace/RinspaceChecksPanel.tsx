@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useEffectEvent,useRef,useState} from 'react';
 import type {WorkspaceBinding} from '@/workspace/contracts';
 import {loadSynchronizedAgentBinding} from './RinspaceAgentBinding';
 import {checkRequest,operations,parsePlan,states,type Action,type Check,type Managed,type Plan} from './RinspaceAgentChecks';
@@ -62,15 +62,13 @@ export function ChecksPanel({ctx,project,compiler,entry}:{
 			if(pending.current===req){pending.current=undefined;wait(false);}
 		}
 	};
-	useEffect(()=>{
-		if(!open)return;
-		void run('list');
-		return aborted;
-	},[open]);
+	const [now,tick]=useState(Date.now);
+	const refresh=useEffectEvent(()=>{tick(Date.now());void run('list');});
+	useEffect(()=>()=>pending.current?.abort(),[]);
 	useEffect(()=>{
 		if(!open)return;
 		const timer=setInterval(()=>{
-			if(!document.hidden&&items.some(t=>['leased','queued','approval'].includes(t.state)))void run('list');
+			if(!document.hidden&&items.some(t=>['leased','queued','approval'].includes(t.state)))refresh();
 		},30000);
 		return ()=>clearInterval(timer);
 	},[open,items]);
@@ -82,7 +80,12 @@ export function ChecksPanel({ctx,project,compiler,entry}:{
 			show(undefined);say('已填入本机时间，尚未创建。');
 		}catch{say('计划格式或当前项目入口不匹配。');}
 	};
-	return <details className="lin-review lin-trials" onToggle={e=>setOpen(e.currentTarget.open)}>
+	return <details className="lin-review lin-trials" onToggle={e=>{
+		const expanded=e.currentTarget.open;
+		setOpen(expanded);
+		if(expanded){tick(Date.now());void run('list');}
+		else aborted();
+	}}>
 		<summary>后台检查 · {items.length}</summary>
 		{open&&<>
 			<p>远端已推送版本 · 只读 · 不上传本机草稿 · 每次 0 善功</p>
@@ -128,7 +131,7 @@ export function ChecksPanel({ctx,project,compiler,entry}:{
 				<fieldset disabled={busy}>
 					{t.state==='approval'&&t.deadline&&<>
 						<p>批准上述只读计划 · {format(t.deadline,zone)} 失效</p>
-						<button type="button" disabled={t.deadline*1000<=Date.now()} onClick={()=>void run('approve',t)}>批准本次计划</button>
+						<button type="button" disabled={t.deadline*1000<=now} onClick={()=>void run('approve',t)}>批准本次计划</button>
 						<button type="button" onClick={()=>void run('reject',t)}>拒绝</button>
 					</>}
 					{['queued','approval','leased'].includes(t.state)&&<button type="button" onClick={()=>void run('pause',t)}>暂停检查</button>}

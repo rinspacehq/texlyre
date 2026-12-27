@@ -1,20 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { useEffect, useRef, useState } from 'react';
-import { referencePath } from './RinspaceAgentFiles';
-import { sensitiveData } from './RinspaceAgentPrivacy';
-
-export type Location = { work:string; status:string; path?:string; diff:number; pending:number; run:string };
-type Card = Location & { id:string; at:number };
-const idPattern=/^[a-zA-Z0-9_-]{1,80}$/;
-const states=['等待确认','编译中','查找中','正在启动','运行中','已停止','恢复中','需要处理','待审阅','待处理','已完成','就绪','连接中'];
-export function validCard(value:Card){
-	return value && typeof value.id==='string' && typeof value.work==='string' && idPattern.test(value.id) && typeof value.run==='string' && value.run.length<=80 &&
-		/^[a-zA-Z0-9_.-]{1,100}\/[a-zA-Z0-9_.-]{1,100}$/.test(value.work) &&
-		Object.keys(value).every(key=>['id','work','status','path','diff','pending','run','at'].includes(key)) &&
-		!sensitiveData(value) && states.includes(value.status) &&
-		(value.path===undefined||typeof value.path==='string' && referencePath({type:'file',path:value.path})===value.path) &&
-		[value.diff,value.pending].every(n=>Number.isSafeInteger(n)&&n>=0);
-}
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { type Location, type Card, validCard } from './RinspaceTaskBoardModel';
 const flags=['普通','优先','稍后','归档'] as const;
 type Flag=typeof flags[number];
 const actions=['定位文件','查看差异','待处理'] as const;
@@ -23,8 +9,7 @@ export function TaskBoard({ actor, item, locate, quiet }: {
 	actor:string; item:Location; locate:(action:Action)=>void; quiet:boolean;
 }){
 	const [id]=useState(()=>crypto.randomUUID());
-	const current=useRef({item,locate});
-	current.current={item,locate};
+	const [now,tick]=useState(Date.now);
 	const [peers,update]=useState<Card[]>([]);
 	const [open,toggle]=useState(false);
 	const [filter,select]=useState('全部');
@@ -36,12 +21,12 @@ export function TaskBoard({ actor, item, locate, quiet }: {
 	const flag=(card:Card)=>{
 		try{
 			const data=JSON.parse(localStorage.getItem(key(card))||'null');
-			if(data?.until>Date.now()&&flags.includes(data.flag))return data.flag as Flag;
-			if(data)localStorage.removeItem(key(card));
+			if(data?.until>now&&flags.includes(data.flag))return data.flag as Flag;
 		}catch{/* Optional local preference. */}
 		return '普通';
 	};
-	const announce=()=>channel.current?.postMessage({kind:'card',card:{...current.current.item,id}});
+	const announce=useEffectEvent(()=>channel.current?.postMessage({kind:'card',card:{...item,id}}));
+	const currentRun=useEffectEvent(()=>item.run);
 	useEffect(()=>{
 		if(!actor || typeof BroadcastChannel==='undefined')return;
 		const bus=new BroadcastChannel(name);
@@ -55,7 +40,7 @@ export function TaskBoard({ actor, item, locate, quiet }: {
 				update(old=>[card,...old.filter(p=>p.id!==card.id)].slice(0,40));
 			}
 			if(v?.kind==='leave')update(old=>old.filter(p=>p.id!==v.id));
-			if(v?.kind==='show' && v.id===id && actions.includes(v.action) && v.run===current.current.item.run){
+			if(v?.kind==='show' && v.id===id && actions.includes(v.action) && v.run===currentRun()){
 				// Only navigate in response to a local click in this tab. A peer can
 				// request attention, never type, edit, approve or change the selection.
 				report('其他标签页请求'+v.action+'，点击此任务继续。');
@@ -71,13 +56,14 @@ export function TaskBoard({ actor, item, locate, quiet }: {
 		if(!open)return;
 		const refresh=()=>{
 			channel.current?.postMessage({kind:'request'});
-			update(old=>old.filter(p=>Date.now()-p.at<45000));
+			const time=Date.now();tick(time);
+			update(old=>old.filter(p=>time-p.at<45000));
 		};
 		refresh();
 		const timer=setInterval(refresh,15000);
 		return ()=>clearInterval(timer);
 	},[open]);
-	const all=[{...item,id,at:Date.now()},...peers];
+	const all=[{...item,id,at:now},...peers];
 	const cards=all.filter(card=>{
 		const f=flag(card);
 		if(filter==='优先'||filter==='稍后'||filter==='归档')return f===filter;

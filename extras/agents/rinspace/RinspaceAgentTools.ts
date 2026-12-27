@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { guard, type PolicyJournal } from './RinspaceAgentPolicy';
+import { guard, type PolicyJournal } from './RinspaceAgentPolicyModel';
 import { privateNotice, sensitive, sensitiveData, safeLog } from './RinspaceAgentPrivacy';
 import { mapUndo, patchReceipt, type PatchReceipt } from './RinspaceAgentReview';
 import { diagnosis, type BuildHistory } from './RinspaceAgentBuild';
@@ -91,7 +91,7 @@ export interface RinspaceAgentToolHost {
 	protectStatement?: () => boolean;
 	singularTitle?: () => string | undefined;
 	references?: import('./RinspaceAgentPrompt').ReferencePolicy;
-	permissions?: import('./RinspaceAgentPermissions').AgentPermissions;
+	permissions?: import('./RinspaceAgentPermissionsModel').AgentPermissions;
 	journal?: PolicyJournal;
 	checkAction?: (name: string, input: unknown) => string | undefined;
 	outbox?: AgentOutbox;

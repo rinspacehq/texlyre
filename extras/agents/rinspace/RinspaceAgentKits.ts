@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { byteSize, type Reference } from './RinspaceAgentPrompt';
-import type { AgentPreferences } from './RinspaceAgentPreferences';
+import type { AgentPreferences } from './RinspaceAgentPreferencesModel';
 import { sensitiveData } from './RinspaceAgentPrivacy';
 
 const basic = ['list_project_files', 'read_project_files', 'search_project'];

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { AgentTrace } from '@extras/agents/rinspace/RinspaceAgentTrace';
-import { taskCeiling } from '@extras/agents/rinspace/RinspaceAgentBudget';
+import { taskCeiling } from '@extras/agents/rinspace/RinspaceAgentBudgetModel';
 import { rinspaceAgentProblem } from '@extras/agents/rinspace/RinspaceAgentProblem';
 
 test('export includes aggregate timing, cost and usage but never raw diagnostics or identifiers', () => {
@@ -48,7 +48,7 @@ test('only an exact verified shortfall is exposed', async () => {
 
 
 test('preferences preserve project and account boundaries and drop disabled or deleted facts on a fresh read', async () => {
-	const { AgentPreferences } = await import('@extras/agents/rinspace/RinspaceAgentPreferences');
+	const { AgentPreferences } = await import('@extras/agents/rinspace/RinspaceAgentPreferencesModel');
 	const book = new AgentPreferences('actor-a', 'one', 'scope-a');
 	const other = new AgentPreferences('actor-a', 'two', 'scope-b');
 	const different = new AgentPreferences('actor-b', 'one', 'scope-c');

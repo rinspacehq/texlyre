@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { acceptPrefix, suggestions, syntaxAt } from '@extras/agents/rinspace/RinspaceAgentInline';
-import { availableActions } from '@extras/agents/rinspace/RinspaceAgentActions';
+import { availableActions } from '@extras/agents/rinspace/RinspaceAgentActionsModel';
 
 jest.mock('@src/services/FileStoreService', () => ({ fileStoreService: {} }));
 jest.mock('@src/utils/fileUtils', () => ({ isTemporaryFile: () => false, isBinaryFile: () => false }));

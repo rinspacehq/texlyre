@@ -1,25 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { privateNotice, sensitive } from './RinspaceAgentPrivacy';
+import { speakText } from './RinspaceAgentVoiceModel';
 
 type Recognition = {
 	processLocally:boolean; lang:string; continuous:boolean; interimResults:boolean;
 	abort:()=>void; start:()=>void; stop:()=>void;
-	onresult: ((event:{results:ArrayLike<{0:{transcript:string};isFinal:boolean}>})=>void)|null;
+	onresult: ((event:{results:ArrayLike<ArrayLike<{transcript:string}> & {isFinal:boolean}>})=>void)|null;
 	onend:(()=>void)|null; onerror:((event:{error:string})=>void)|null;
 };
 type Engine = {
 	new ():Recognition;
 	available?:(options:{langs:string[];processLocally:boolean})=>Promise<string>;
 };
-const symbols:Record<string,string> = {
-	'\\frac':'分数','\\sqrt':'根号','\\sum':'求和','\\int':'积分','\\alpha':'阿尔法','\\beta':'贝塔',
-	'\\leq':'小于等于','\\geq':'大于等于','\\infty':'无穷','\\times':'乘','\\cdot':'乘',
-	'=':'等于','+':'加','-':'减','/':'除以','^':'上标','_':'下标','{':'左花括号','}':'右花括号',
-};
-export function speakText(text:string){
-	return text.replace(/\\[a-zA-Z]+|[=+\/^_{}-]/g,s=>' '+(symbols[s]??s)+' ').replace(/\s+/g,' ').trim();
-}
 type VoiceEnv = Window & {SpeechRecognition?: Engine; webkitSpeechRecognition?:Engine};
 export function AgentVoice({draft,answer,quiet,append}:{
 	draft:string; answer?:string; quiet:boolean; append:(text:string)=>void;
@@ -49,13 +42,20 @@ export function AgentVoice({draft,answer,quiet,append}:{
 		mark(false);
 	};
 	const close=()=>{stopMic(); stopRead(); edit(''); say('');};
+	const dismiss=useEffectEvent(close);
+	const silence=useEffectEvent(stopRead);
 	useEffect(()=>{
-		const leave=()=>{if(document.hidden)close();};
+		const leave=()=>{if(document.hidden)dismiss();};
 		document.addEventListener('visibilitychange',leave);
-		window.addEventListener('pagehide',close);
-		return ()=>{document.removeEventListener('visibilitychange',leave);window.removeEventListener('pagehide',close);close();};
+		window.addEventListener('pagehide',dismiss);
+		return ()=>{document.removeEventListener('visibilitychange',leave);window.removeEventListener('pagehide',dismiss);dismiss();};
 	},[]);
-	useEffect(()=>{if(quiet)stopRead();},[quiet]);
+	useEffect(()=>{
+		if(!quiet)return;
+		let active=true;
+		queueMicrotask(()=>{if(active)silence();});
+		return ()=>{active=false;};
+	},[quiet]);
 	const listen=async()=>{
 		if(listening) return;
 		stopRead(); say('');

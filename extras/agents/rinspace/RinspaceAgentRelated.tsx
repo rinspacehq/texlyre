@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Compartment, StateEffect } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { hostFileEditOrigin, hostFileEditorService } from '@/services/HostFileEditorService';
 import { changedSymbol, type LinkedEdit } from './RinspaceAgentRefactor';
 import type { RinspaceAgentToolHost } from './RinspaceAgentTools';
-import { goToSource } from './RinspaceAgentSources';
+import { goToSource } from './RinspaceAgentSourcesModel';
 
 const slot = new Compartment();
 type Change = { from: string; to: string };
@@ -21,7 +21,7 @@ export function AgentRelated({ host, path, acquire, disabled, pause }: {
 	const [notice, warn] = useState('');
 	const ignore = useRef(new Set<string>());
 	const current = useRef(host);
-	current.current = host;
+	useLayoutEffect(() => { current.current = host; }, [host]);
 	useEffect(() => {
 		const active = hostFileEditorService.activeEditor(host.projectId);
 		const view = active?.adapter.element && EditorView.findFromDOM(active.adapter.element);
@@ -40,6 +40,7 @@ export function AgentRelated({ host, path, acquire, disabled, pause }: {
 				const change = first && changedSymbol(path, first.text, after.text);
 				first = undefined;
 				if (!change || ignore.current.has(JSON.stringify([path, change]))) return;
+				show([]); visit(undefined); warn('');
 				suggest({ path, change });
 			}, 750);
 		});
@@ -51,15 +52,14 @@ export function AgentRelated({ host, path, acquire, disabled, pause }: {
 	}, [host.projectId, path]);
 	useEffect(() => {
 		let live = true;
-		show([]); visit(undefined); warn('');
-		if (!change || disabled) return;
+		if (!change || change.path !== path || disabled) return;
 		void import('./RinspaceAgentTools').then(({ relatedEdits }) => {
 			const source = current.current;
 			return relatedEdits({ ...source, runId: 'preview', isActive: () => live && source.isActive() }, change.path, change.change);
 		}).then(result => { if (live) show(result); }).catch(() => {});
 		return () => { live = false; };
-	}, [change, disabled]);
-	if (!change || !hits.length) return null;
+	}, [change, disabled, path]);
+	if (!change || disabled || change.path !== path || !hits.length) return null;
 	const update = async () => {
 		if (!selected || disabled) return;
 		const release = acquire();

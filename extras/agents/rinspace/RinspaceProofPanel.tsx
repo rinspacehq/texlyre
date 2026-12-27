@@ -17,10 +17,7 @@ export function ProofPanel({ report, builds, jump }: {
 	const target = useRef<HTMLCanvasElement>(null);
 	const pending = useRef<AbortController | undefined>(undefined);
 	const pdf = builds.success === report && builds.preview?.pdf;
-	useEffect(() => {
-		show(undefined); mark([]); wait(false); reportError('');
-		return () => pending.current?.abort();
-	}, [report]);
+	useEffect(() => () => pending.current?.abort(), [report]);
 	useEffect(() => {
 		const output = target.current;
 		if (!output || !page) return;

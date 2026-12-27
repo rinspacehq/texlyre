@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useState } from 'react';
 import { applies, describeRole, expand, migrateKit, parameters, parseKit, pathRules, type Kit, type WritingKits } from './RinspaceAgentKits';
-import type { AgentPreferences } from './RinspaceAgentPreferences';
+import type { AgentPreferences } from './RinspaceAgentPreferencesModel';
 import { sha256 } from './RinspaceAgentCommitScope';
 
 function matchedRules(text:string, path:string, preferences: AgentPreferences) {

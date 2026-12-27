@@ -31,7 +31,21 @@ export class BuildHistory {
 	source?: RinspaceAgentDiagnosticSource;
 	preview?: RinspaceAgentCompileResult['preview'];
 	dispose() { this.preview?.dispose(); this.preview = undefined; }
-	constructor(readonly version: () => Promise<string>, private readonly notify?: (report: BuildReport) => void) {}
+	constructor(private readVersion?: () => Promise<string>, private notify?: (report: BuildReport) => void) {}
+
+	connect(version: () => Promise<string>, notify: (report: BuildReport) => void) {
+		this.readVersion = version;
+		this.notify = notify;
+		return () => {
+			this.readVersion = this.notify = undefined;
+			this.dispose();
+		};
+	}
+
+	async version() {
+		if (!this.readVersion) throw new Error('编译会话已结束。');
+		return this.readVersion();
+	}
 
 	save(result: RinspaceAgentCompileResult, version: string, issues: Issue[]) {
 		const { compilerId, mainFile, outputBytes, status } = result;

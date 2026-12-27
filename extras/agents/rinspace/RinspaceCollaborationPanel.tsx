@@ -8,7 +8,7 @@ import type { AuditRecord } from './RinspaceAgentAudit';
 import { loadSynchronizedAgentBinding } from './RinspaceAgentBinding';
 import { lookup } from './RinspaceAgentConnectors';
 import { matchesReview, verifyReview, reviewBase, reviewRequest, type Comment, type Pull } from './RinspaceAgentCollaboration';
-import { goToSource } from './RinspaceAgentSources';
+import { goToSource } from './RinspaceAgentSourcesModel';
 
 type Comparison = Awaited<ReturnType<typeof compareReview>> & { comment: Comment };
 export function CollaborationPanel({ context, host, disabled, readOnly, audit, repair, connector }: {

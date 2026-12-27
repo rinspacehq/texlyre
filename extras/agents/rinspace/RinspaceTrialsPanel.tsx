@@ -35,6 +35,7 @@ export function TrialsPanel({scope,host,config,context,acquire,disabled,send,rea
 	const [notice,report]=useState('');
 	const [confirm,ask]=useState(false);
 	const [busy,wait]=useState(false);
+	const [running,setRunning]=useState(false);
 	const [stale,flag]=useState(false);
 	const [mode,setMode]=useState<TrialMode>('draft');
 	const [status,persist]=useState('');
@@ -42,10 +43,15 @@ export function TrialsPanel({scope,host,config,context,acquire,disabled,send,rea
 	const alive=useRef(true);
 	useEffect(()=>{alive.current=true;return()=>{alive.current=false;job.current?.abort();};},[]);
 	useEffect(()=>{
-		try{
-			if(data && !sensitiveData(data)){sessionStorage.setItem(key,JSON.stringify(data));persist('本页可恢复 · 24 小时');}
-			else{sessionStorage.removeItem(key);persist(data?'仅保留在内存':'');}
-		}catch{persist('保存失败，关闭前请保留草稿。');}
+		let live=true;
+		queueMicrotask(()=>{
+			if(!live)return;
+			try{
+				if(data && !sensitiveData(data)){sessionStorage.setItem(key,JSON.stringify(data));persist('本页可恢复 · 24 小时');}
+				else{sessionStorage.removeItem(key);persist(data?'仅保留在内存':'');}
+			}catch{persist('保存失败，关闭前请保留草稿。');}
+		});
+		return ()=>{live=false;};
 	},[data,key]);
 	if(readOnly)return null;
 	const take=async()=>{
@@ -84,7 +90,7 @@ export function TrialsPanel({scope,host,config,context,acquire,disabled,send,rea
 	const start=async()=>{
 		if(!data||busy||job.current||disabled||!limits||data.results.length||!data.goal.trim()||sensitiveData(data))return;
 		const release=acquire();if(!release)return;
-		const action=new AbortController();job.current=action;wait(true);report('');
+		const action=new AbortController();job.current=action;setRunning(true);wait(true);report('');
 		try{
 			await primary();
 			if(!alive.current||action.signal.aborted)return;
@@ -102,7 +108,7 @@ export function TrialsPanel({scope,host,config,context,acquire,disabled,send,rea
 				}});
 			if(alive.current)report(action.signal.aborted?'已停止，按已发生的用量结算。':'可核对各项依据和独立账单。');
 		}catch{if(alive.current)report('无法运行，请核对选区、预算和输入内容。');}
-		finally{job.current=undefined;release();if(alive.current)wait(false);}
+		finally{job.current=undefined;release();if(alive.current){wait(false);setRunning(false);}}
 	};
 	let final:string|undefined;
 	if(data)try{final=combine(data.base.text,data.rows,data.choices);}catch{/* invalid paragraph */}
@@ -135,7 +141,7 @@ export function TrialsPanel({scope,host,config,context,acquire,disabled,send,rea
 					{limits && <div>{names.map((name,i)=>name+' '+limits![i]).join(' · ')} · 合计不超过 {total}</div>}
 					<button type="button" disabled={!limits||!data.goal.trim()||sensitiveData(data)} onClick={()=>void start()}>分配预算并开始只读任务</button>
 				</fieldset>}
-			{busy && job.current && <button type="button" onClick={()=>job.current?.abort()}>停止所有子任务</button>}
+			{busy && running && <button type="button" onClick={()=>job.current?.abort()}>停止所有子任务</button>}
 			{data.results.map((r,i)=><details key={i}><summary>{names[i]} · {r.state} · {r.charged===undefined?'待核账':r.charged+' 善功'}</summary>
 				{r.checks?.map((line,j)=><p key={j}>{line}</p>)}
 				{r.evidence?.map((line,j)=><small key={j}>{line}</small>)}

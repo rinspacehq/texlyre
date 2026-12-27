@@ -45,7 +45,7 @@ export function useReferences(scope: string, projectId: string, pinned: Referenc
 	const [open, setOpen] = useState(false);
 	const [files, load] = useState<FileNode[]>();
 	const [error, notice] = useState('');
-	const [policy] = useState<ReferencePolicy>(() => {
+	const [initial] = useState<ReferencePolicy>(() => {
 		try {
 			const data = JSON.parse(sessionStorage.getItem(key) || 'null');
 			if (Array.isArray(data?.excluded) && data.excluded.every((s: unknown) => typeof s === 'string'))
@@ -53,7 +53,12 @@ export function useReferences(scope: string, projectId: string, pinned: Referenc
 		} catch { /* Optional preferences. */ }
 		return { exclusions: new Set<string>(), outline: true };
 	});
-	const [outline, toggle] = useState(policy.outline);
+	const [outline, toggle] = useState(initial.outline);
+	const [policy] = useState(() => {
+		let enabled = initial.outline;
+		return { exclusions: initial.exclusions, get outline() { return enabled; },
+			toggle() { enabled = !enabled; return enabled; } };
+	});
 	const persist = () => {
 		try {
 			sessionStorage.setItem(key, JSON.stringify({ excluded: Array.from(policy.exclusions), outline: policy.outline }));
@@ -92,8 +97,7 @@ export function useReferences(scope: string, projectId: string, pinned: Referenc
 	};
 	return { catalog, open, setOpen, error, policy, outline, stale, exclude,
 		toggleOutline: () => {
-			policy.outline = !policy.outline;
-			toggle(policy.outline);
+			toggle(policy.toggle());
 			persist();
 		},
 		update: (next: Reference[]) => {

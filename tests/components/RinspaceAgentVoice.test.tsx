@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { AgentVoice, speakText } from '@extras/agents/rinspace/RinspaceAgentVoice';
+import { AgentVoice } from '@extras/agents/rinspace/RinspaceAgentVoice';
+import { speakText } from '@extras/agents/rinspace/RinspaceAgentVoiceModel';
 
 class VoiceStub {
 	static available=jest.fn().mockResolvedValue('available');

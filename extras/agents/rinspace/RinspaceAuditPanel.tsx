@@ -2,7 +2,7 @@
 import { useRef, useState } from 'react';
 import type { Reference } from './RinspaceAgentPrompt';
 import type { RinspaceAgentToolHost } from './RinspaceAgentTools';
-import { goToSource } from './RinspaceAgentSources';
+import { goToSource } from './RinspaceAgentSourcesModel';
 import { measure, type AuditRecord, type AuditTarget, type Finding, type Measurement, type TestSpec } from './RinspaceAgentAudit';
 
 export function AuditPanel({ host, current, disabled, readOnly, record, save, repair, second }: {

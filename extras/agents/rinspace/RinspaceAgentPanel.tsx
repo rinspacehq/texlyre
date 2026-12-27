@@ -2,7 +2,7 @@
 import { privateNotice, sensitive, sensitiveData } from './RinspaceAgentPrivacy';
 import { rinspaceAuthoringActivity } from '../../workspace/rinspace/RinspaceAuthoringActivity';
 import type React from 'react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useEffect, useMemo, useRef, useState } from 'react';
 import {
 	AgentApprovalCard,
 	AgentDiffFile,
@@ -57,11 +57,14 @@ import type {
 	RinspaceAgentCompileResult,
 	RinspaceAgentToolHost,
 } from './RinspaceAgentTools';
-import { AgentPreferences, PreferenceEditor } from './RinspaceAgentPreferences';
-import { PolicyLog, PolicyJournal } from './RinspaceAgentPolicy';
+import { PreferenceEditor } from './RinspaceAgentPreferences';
+import { AgentPreferences } from './RinspaceAgentPreferencesModel';
+import { PolicyLog } from './RinspaceAgentPolicy';
+import { PolicyJournal } from './RinspaceAgentPolicyModel';
 import { AgentTrace } from './RinspaceAgentTrace';
 import { TracePanel } from './RinspaceAgentTracePanel';
-import { AgentBudget, taskCeiling } from './RinspaceAgentBudget';
+import { AgentBudget } from './RinspaceAgentBudget';
+import { taskCeiling } from './RinspaceAgentBudgetModel';
 import { BuildPanel } from './RinspaceAgentBuildPanel';
 import { BuildHistory, type BuildReport } from './RinspaceAgentBuild';
 import { pathIsPrivate } from './RinspaceAgentFiles';
@@ -79,10 +82,12 @@ import { ChecksPanel } from './RinspaceChecksPanel';
 import { PrivateText } from './RinspacePrivateText';
 import { Notebook } from './RinspaceNotebook';
 import { RecoveryJournal } from './RinspaceAgentRecovery';
-import { AgentPermissions,PermissionPanel } from './RinspaceAgentPermissions';
+import { PermissionPanel } from './RinspaceAgentPermissions';
+import { AgentPermissions } from './RinspaceAgentPermissionsModel';
 import { SelfCheck, SettingsSearch } from './RinspaceSettings';
 import { TaskBoard } from './RinspaceTaskBoard';
-import { AgentSources, goToSource } from './RinspaceAgentSources';
+import { AgentSources } from './RinspaceAgentSources';
+import { goToSource } from './RinspaceAgentSourcesModel';
 import { ResearchPanel } from './RinspaceResearchPanel';
 import { CollaborationPanel } from './RinspaceCollaborationPanel';
 import { AgentGit, PushDetails } from './RinspaceAgentGit';
@@ -101,7 +106,8 @@ import { AgentOutbox, reviseQueue, type FollowUp, type QueueAction } from './Rin
 import { AgentHistory } from './RinspaceAgentHistory';
 import { InlinePanel } from './RinspaceAgentInlinePanel';
 import type { inlinePrompt } from './RinspaceAgentInline';
-import { ActionList, ActionPalette, SelectionActions, StartActions, availableActions, type AgentAction } from './RinspaceAgentActions';
+import { ActionList, ActionPalette, SelectionActions, StartActions } from './RinspaceAgentActions';
+import { availableActions, type AgentAction } from './RinspaceAgentActionsModel';
 import { archiveConversation, recent, discussion, discussionLines, type Entry, type Fork } from './RinspaceAgentArchive';
 import { changedLineCounts, savedReviews, saveReviews, reviewFeedback, type PatchReceipt } from './RinspaceAgentReview';
 import { ReviewPanel } from './RinspaceReviewPanel';
@@ -331,14 +337,18 @@ const ScopedAgentPanel: React.FC<ScopedProps> = ({
 	const planRef = useRef(plan);
 	const editorContext = useEditorContext(projectId);
 	const currentInput = useRef({ prompt, mode, pinned, implicit: editorContext.implicit });
-	currentInput.current = { prompt, mode, pinned, implicit: editorContext.implicit };
+	useLayoutEffect(() => {
+		currentInput.current = { prompt, mode, pinned, implicit: editorContext.implicit };
+	}, [prompt, mode, pinned, editorContext.implicit]);
 	const [indexCleared, setIndexCleared] = useState(false);
 	const [index] = useState(() => new WorkIndex(projectId));
 	const references = useReferences(scope, projectId, pinned, setPinned);
 	const preferences = useMemo(() => new AgentPreferences(actorId ?? '', projectId, scope), [actorId, projectId, scope]);
 	const outbox = useMemo(() => new AgentOutbox(scope), [scope]);
 	const [recovered, setRecovered] = useState(() => outbox.all());
-	const [history, setHistory] = useState(false);
+	const [openedAt, openHistory] = useState(0);
+	const history = openedAt > 0;
+	const setHistory = (open: boolean) => openHistory(open ? Date.now() : 0);
 	const [quiet, setQuiet] = useState(()=>{
 		try {return localStorage.getItem(rootScope+':quiet')==='on';} catch {return true;}
 	});
@@ -362,17 +372,18 @@ const ScopedAgentPanel: React.FC<ScopedProps> = ({
 	const [audit, saveAudit] = useState<AuditRecord>();
 	const [reviews, setReviews] = useState<PatchReceipt[]>(() => savedReviews(scope));
 	const reviewsRef = useRef(reviews);
+	const mounted = useRef(true);
 	const [temporaryReviews, warnReviews] = useState(false);
-	const persistReviews = (values: PatchReceipt[]) => {
+	const persistReviews = useCallback((values: PatchReceipt[]) => {
 		reviewsRef.current = values;
 		warnReviews(!saveReviews(scope, values));
 		setReviews(values);
-	};
-	const recordReview = (receipt: PatchReceipt, pending: boolean) => {
+	}, [scope]);
+	const recordReview = useCallback((receipt: PatchReceipt, pending: boolean) => {
 		if (!mounted.current) return;
 		const prior = reviewsRef.current.filter(item => item.id !== receipt.id);
 		persistReviews([{ ...receipt, pending }, ...prior]);
-	};
+	}, [persistReviews]);
 	const [building, setBuilding] = useState(false);
 	const [builder] = useState(() => new AgentBuildRunner(setBuilding));
 	const [reviewing, setReviewing] = useState(false);
@@ -390,7 +401,9 @@ const ScopedAgentPanel: React.FC<ScopedProps> = ({
 	const [budget, setBudget] = useState('');
 	const [config, setConfig] = useState<RinspaceAgentConfig | null>(null);
 	const kitContext = useRef({ path:'', allowed:false });
-	kitContext.current = { path:fork?.target ?? editorContext.current?.path ?? '', allowed:config?.toolScopes === true };
+	useLayoutEffect(() => {
+		kitContext.current = { path:fork?.target ?? editorContext.current?.path ?? '', allowed:config?.toolScopes === true };
+	}, [fork?.target, editorContext, config?.toolScopes]);
 	const [controller, setController] = useState<RinspaceAgentController | null>(null);
 	const [view, setView] = useState<RinspaceAgentViewState | null>(null);
 	const [billing, setBilling] = useState<RinspaceAgentBilling | null>(null);
@@ -406,7 +419,6 @@ const ScopedAgentPanel: React.FC<ScopedProps> = ({
 			error: null,
 			log: '',
 		});
-	const mounted = useRef(true);
 	const lifecycleAbort = useRef<AbortController | null>(null);
 	const pendingCreateAbort = useRef<AbortController | null>(null);
 	const controllerRef = useRef<RinspaceAgentController | null>(null);
@@ -433,8 +445,37 @@ const ScopedAgentPanel: React.FC<ScopedProps> = ({
 		},
 		outputBytes: () => undefined,
 	});
+	useEffect(() => {
+		const lifecycle = new AbortController();
+		const markPageUnloading = () => {
+			pageUnloading.current = true;
+		};
+		const markPageActive = () => {
+			pageUnloading.current = false;
+		};
+		lifecycleAbort.current = lifecycle;
+		mounted.current = true;
+		window.addEventListener('beforeunload', markPageUnloading);
+		window.addEventListener('pagehide', markPageUnloading);
+		window.addEventListener('pageshow', markPageActive);
+		return () => {
+			window.removeEventListener('beforeunload', markPageUnloading);
+			window.removeEventListener('pagehide', markPageUnloading);
+			window.removeEventListener('pageshow', markPageActive);
+			mounted.current = false;
+			builder.stop();
+			lifecycle.abort();
+			pendingCreateAbort.current?.abort();
+			pendingCreateAbort.current = null;
+			if (pageUnloading.current) controllerRef.current?.detach();
+			else controllerRef.current?.abort();
+			controllerRef.current = null;
+			if (lifecycleAbort.current === lifecycle) lifecycleAbort.current = null;
+		};
+	}, [builder]);
 	const [report, setReport] = useState<BuildReport>();
-	const [builds] = useState(() => new BuildHistory(async () => {
+	const [buildSequence, advanceBuild] = useState(0);
+	const buildVersion = useCallback(async () => {
 		const verify = () => {
 			if (!mounted.current || fileStoreService.getCurrentProjectId() !== projectId)
 				throw new Error('项目已切换。');
@@ -454,8 +495,12 @@ const ScopedAgentPanel: React.FC<ScopedProps> = ({
 		}
 		verify();
 		return sha256(JSON.stringify([meta?.managedBuild, meta?.compilerId, meta?.mainFile, sources]));
-	}, result => { if (mounted.current) setReport(result); }));
-	useEffect(() => () => builds.dispose(), [builds]);
+	}, [projectId]);
+	const publishBuild = useCallback((result: BuildReport) => {
+		if (mounted.current) { advanceBuild(seq => seq + 1); setReport(result); }
+	}, []);
+	const [builds] = useState(() => new BuildHistory());
+	useLayoutEffect(() => builds.connect(buildVersion, publishBuild), [builds, buildVersion, publishBuild]);
 	const diagnostics = useMemo<RinspaceAgentDiagnosticSource[]>(
 		() => [
 			{
@@ -639,11 +684,11 @@ const ScopedAgentPanel: React.FC<ScopedProps> = ({
 		project?.projectMetadata,
 		typst,
 	]);
-	const savePlan = (value?: Plan) => {
+	const savePlan = useCallback((value?: Plan) => {
 		planRef.current = value;
 		setPlan(value);
 		if (!writePlan(scope, value)) setError('计划暂时只能保存在本页。');
-	};
+	}, [scope]);
 
 	const toolHost = useMemo<Omit<RinspaceAgentToolHost, 'runId'>>(
 		() => ({
@@ -767,36 +812,8 @@ const ScopedAgentPanel: React.FC<ScopedProps> = ({
 				return gitSyncService.push(projectId, secrets, preview);
 			},
 		}),
-		[changeProject, builder, commitScope, manualScope, canPush, projectId, secrets, outbox, index, builds, trace, journal, permissions, preferences, kits, references.policy, managed?.binding.repositoryFullName],
+		[actorId, recordReview, savePlan, changeProject, builder, commitScope, manualScope, canPush, projectId, secrets, outbox, index, builds, trace, journal, permissions, preferences, kits, references.policy, managed?.binding.repositoryFullName],
 	);
-	useEffect(() => {
-		const lifecycle = new AbortController();
-		const markPageUnloading = () => {
-			pageUnloading.current = true;
-		};
-		const markPageActive = () => {
-			pageUnloading.current = false;
-		};
-		lifecycleAbort.current = lifecycle;
-		mounted.current = true;
-		window.addEventListener('beforeunload', markPageUnloading);
-		window.addEventListener('pagehide', markPageUnloading);
-		window.addEventListener('pageshow', markPageActive);
-		return () => {
-			window.removeEventListener('beforeunload', markPageUnloading);
-			window.removeEventListener('pagehide', markPageUnloading);
-			window.removeEventListener('pageshow', markPageActive);
-			mounted.current = false;
-			builder.stop();
-			lifecycle.abort();
-			pendingCreateAbort.current?.abort();
-			pendingCreateAbort.current = null;
-			if (pageUnloading.current) controllerRef.current?.detach();
-			else controllerRef.current?.abort();
-			controllerRef.current = null;
-			if (lifecycleAbort.current === lifecycle) lifecycleAbort.current = null;
-		};
-	}, []);
 	useEffect(() => {
 		if (!managed) return;
 		const abort = new AbortController();
@@ -870,7 +887,7 @@ const ScopedAgentPanel: React.FC<ScopedProps> = ({
 			.finally(() => {
 				if (mounted.current) setRestoring(false);
 			});
-	}, [actorId, config, managed, projectId, savedState, rootScope, fork, toolHost, outbox]);
+	}, [actorId, config, managed, projectId, savedState, rootScope, fork, toolHost, outbox, recovery]);
 
 	useEffect(() => controller?.subscribe(next => {
 		if (!mounted.current) return;
@@ -908,7 +925,7 @@ const ScopedAgentPanel: React.FC<ScopedProps> = ({
 				}
 			});
 		return () => abort.abort();
-	}, [controller, projectId, outbox, view?.snapshot.usage.inputTokens, view?.snapshot.usage.outputTokens, view?.snapshot.status]);
+	}, [controller, projectId, outbox, recovery, view?.snapshot.usage.inputTokens, view?.snapshot.usage.outputTokens, view?.snapshot.status]);
 
 
 	useEffect(() => {
@@ -1218,7 +1235,11 @@ const ScopedAgentPanel: React.FC<ScopedProps> = ({
 		composerRef.current?.focus();
 	};
 
-	const kitPath = fork?.target || editorContext.current?.path || toolHost.entryPoint?.()?.entry || '';
+	const metadata = project?.projectMetadata;
+	const build = metadata?.managedBuild;
+	const entry = build?.status === 'valid' ? build.entry : metadata?.mainFile;
+	const source = entry ? { entry: entry.replace(/^\//, ''), book: !!managed?.binding.repositoryFullName?.startsWith('b/') } : undefined;
+	const kitPath = fork?.target || editorContext.current?.path || source?.entry || '';
 	const chooseKit = (kit?: Kit, text?: string, limitToFile = false) => {
 		if (running || approval || reviewLock.current || startPending.current) return;
 		try { kits.select(kit?.id ?? '', kitPath, limitToFile); }
@@ -1233,9 +1254,9 @@ const ScopedAgentPanel: React.FC<ScopedProps> = ({
 		}
 	};
 	const proposed = useMemo(() => mode === 'plan' && !running && view?.snapshot.status === 'completed'
-		? proposal(view.snapshot.messages) : undefined, [mode, running, view?.snapshot]);
+		? proposal(view.snapshot.messages) : undefined, [mode, running, view]);
 
-	const actions = availableActions(toolHost.entryPoint?.(), editorContext.implicit?.text, report?.status === 'error' ||
+	const actions = availableActions(source, editorContext.implicit?.text, report?.status === 'error' ||
 		diagnostics.some(d => d.status === 'error'), readOnly);
 	const focusInput = () => { requestAnimationFrame(() => composerRef.current?.focus()); };
 	const openSettings = () => {
@@ -1259,21 +1280,22 @@ const ScopedAgentPanel: React.FC<ScopedProps> = ({
 		});
 		focusInput();
 	};
-	useEffect(() => {
+	useLayoutEffect(() => {
 		if (!invocation || invocation === lastInvocation.current) return;
-		if (branch) { lastInvocation.current = invocation; return; }
 		lastInvocation.current = invocation;
-		if (!running && !approval) {
-			setHistory(false);
+		if (branch) return;
+		if (running || approval) { focusInput(); return; }
+		queueMicrotask(() => {
+			if (!mounted.current || lastInvocation.current !== invocation || startPending.current) return;
+			openHistory(0);
 			openInline(invocation.command === 'inline');
 			showActions(invocation.command === 'actions');
-		}
-		else focusInput();
+		});
 	}, [invocation, branch, running, approval]);
 
 	const answer = useMemo(()=>view?.snapshot.status==='completed' ?
 		discussionLines(view.snapshot.messages).filter(l=>l.role==='assistant').at(-1)?.text : undefined,
-		[view?.snapshot.status,view?.snapshot.messages]);
+		[view]);
 	const toEditor = !fork && !!activeKit && readOnly && writable && !running && config?.toolScopes &&
 		view?.snapshot.status==='completed' && kits.editions.some(e=>e.kit.id==='proofread' && e.enabled) &&
 		answer;
@@ -1355,7 +1377,7 @@ const ScopedAgentPanel: React.FC<ScopedProps> = ({
 			{!collapsed && (
 				<div className='ui-panel-content' data-role='agent'>
 					{history ? <AgentHistory scope={rootScope} close={() => setHistory(false)} resume={summary => reset(summary)}
-						active={controller && view ? { ...details, id: controller.runId, time: Date.now(),
+						active={controller && view ? { ...details, id: controller.runId, time: openedAt,
 							lines: discussionLines(view.snapshot.messages) } : undefined}
 						branch={setBranch} /> : <>
 					{fork && <details className="lin-review">
@@ -1383,7 +1405,7 @@ const ScopedAgentPanel: React.FC<ScopedProps> = ({
 					{actionsOpen && <ActionPalette actions={actions} choose={choose} close={() => { showActions(false); focusInput(); }}
 						settings={openSettings} />}
 					{!collapsed && !running && !approval && !restoring && !inline && editorContext.implicit?.text &&
-						<SelectionActions projectId={projectId} text={editorContext.implicit.text} actions={actions} choose={choose} settings={openSettings} />}
+						<SelectionActions key={editorContext.implicit.text} projectId={projectId} text={editorContext.implicit.text} actions={actions} choose={choose} settings={openSettings} />}
 					{!approval && !restoring && unresolved.map(item => <div key={item.run} className="lin-sources">
 						{item.approval && <>
 							<span>上次的{TOOL_LABELS[item.approval] ?? '操作'}审批已中断。未沿用许可，请核对现状后再发起。</span>
@@ -1444,7 +1466,7 @@ const ScopedAgentPanel: React.FC<ScopedProps> = ({
 					{!fork?.question && <AgentSteps plan={plan} candidate={proposed} progress={progress}
 						disabled={Boolean(!canSend)} canExecute={!readOnly && !prompt.trim()} update={updatePlan} execute={() => void start('steer', plan)} />}
 					{building && <button type="button" onClick={builder.stop}>停止编译</button>}
-					{report && <BuildPanel key={report.version} builds={builds} report={report} projectId={projectId}
+					{report && <BuildPanel key={buildSequence} builds={builds} report={report} projectId={projectId}
 						current={editorContext.current} disabled={Boolean(running || approval || reviewing)}
 						rebuild={async () => {
 							if (reviewLock.current || startPending.current || !mounted.current) return;
@@ -1500,7 +1522,7 @@ const ScopedAgentPanel: React.FC<ScopedProps> = ({
 						ctx={managed} project={projectId} selection={editorContext.implicit?.text}/>}
 					{!fork && <Notebook host={toolHost} scope={scope} disabled={!canSend}/>}
 					{!fork && managed && config?.checksVersion===1 && <ChecksPanel project={projectId} ctx={managed}
-						compiler={!!config?.checkCompiler} entry={toolHost.entryPoint?.()?.entry}/>}
+						compiler={!!config?.checkCompiler} entry={source?.entry}/>}
 					{!kits.stale && !activeKit && !fork && managed && config && <TrialsPanel scope={scope} config={config}
 						context={managed} host={toolHost} acquire={acquireLocalEdit} disabled={!canSend}
 						readOnly={readOnly} send={text=>{

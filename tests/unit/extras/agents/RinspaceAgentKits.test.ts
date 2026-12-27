@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { WritingKits, applies, parseKit, migrateKit, expand, pathRules } from '@extras/agents/rinspace/RinspaceAgentKits';
-import { AgentPreferences } from '@extras/agents/rinspace/RinspaceAgentPreferences';
+import { AgentPreferences } from '@extras/agents/rinspace/RinspaceAgentPreferencesModel';
 import { sensitiveData } from '@extras/agents/rinspace/RinspaceAgentPrivacy';
 
 beforeEach(()=>{ localStorage.clear(); sessionStorage.clear(); });
@@ -62,7 +62,7 @@ test('credential assignments are also detected in structured content without blo
 	expect(sensitiveData({ text:'Authorization: Bearer 0123456789abcdefgh' })).toBe(true);
 });
 
-import { guard, PolicyJournal } from '@extras/agents/rinspace/RinspaceAgentPolicy';
+import { guard, PolicyJournal } from '@extras/agents/rinspace/RinspaceAgentPolicyModel';
 test('host checks fail closed and do not include instructions, credentials or filenames in the journal',()=>{
 	const journal=new PolicyJournal();
 	journal.add('session');

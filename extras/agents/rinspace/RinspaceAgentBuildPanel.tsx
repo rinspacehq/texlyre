@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { fileStoreService } from '@/services/FileStoreService';
 import { ProofPanel } from './RinspaceProofPanel';
 import { diagnosis, type BuildHistory, type BuildReport } from './RinspaceAgentBuild';
 import { referencePath } from './RinspaceAgentFiles';
 import type { Reference } from './RinspaceAgentPrompt';
-import { goToSource } from './RinspaceAgentSources';
+import { goToSource } from './RinspaceAgentSourcesModel';
 
 export function BuildPanel({ builds, report, current, projectId, rebuild, disabled }: {
 	builds: BuildHistory;
@@ -16,15 +16,13 @@ export function BuildPanel({ builds, report, current, projectId, rebuild, disabl
 	disabled: boolean;
 }) {
 	const [message, show] = useState('');
-	const [href, setHref] = useState('');
 	const pdf = builds.preview?.pdf;
-	useEffect(() => {
-		show('');
-		if (!pdf) { setHref(''); return; }
+	const attachPDF = useCallback((anchor: HTMLAnchorElement | null) => {
+		if (!anchor || !pdf) return;
 		const url = URL.createObjectURL(new Blob([new Uint8Array(pdf)], { type: 'application/pdf' }));
-		setHref(url);
+		anchor.href = url;
 		return () => URL.revokeObjectURL(url);
-	}, [pdf, report]);
+	}, [pdf]);
 	const jump = async (target: string, line = 1) => {
 		try {
 			const entry = report.mainFile.replace(/^\/+/, '');
@@ -52,8 +50,8 @@ export function BuildPanel({ builds, report, current, projectId, rebuild, disabl
 			<button type="button" className="lin-copy" disabled={disabled} onClick={() =>
 				void rebuild().catch(() => show('编译未完成，请检查当前项目的编译器和入口。'))}>重新编译</button>
 		</div>
-		{builds.success && <p>最近成功稿 · {builds.success.version.slice(0, 8)} {href &&
-			<a href={href} download={'preview-' + builds.success.version.slice(0, 8) + '.pdf'}>下载 PDF</a>}</p>}
+		{builds.success && <p>最近成功稿 · {builds.success.version.slice(0, 8)} {pdf &&
+			<a ref={attachPDF} download={'preview-' + builds.success.version.slice(0, 8) + '.pdf'}>下载 PDF</a>}</p>}
 		<ProofPanel builds={builds} report={report} jump={jump} />
 		{report.issues.map((issue, i) => <p key={i}><button type="button" className="lin-copy"
 			onClick={() => void jump(issue.file || report.mainFile, issue.line)}>{issue.file || report.mainFile} {issue.line}</button>

@@ -498,7 +498,7 @@ export class RinspaceAgentController {
 		private readonly restoredUsage: AgentUsage,
 		private readonly outbox?: AgentOutbox,
 		private readonly trace?: import('./RinspaceAgentTrace').AgentTrace,
-		private readonly permissions?: import('./RinspaceAgentPermissions').AgentPermissions,
+		private readonly permissions?: import('./RinspaceAgentPermissionsModel').AgentPermissions,
 	) {
 		this.runtime.subscribe(() => this.emit());
 	}
