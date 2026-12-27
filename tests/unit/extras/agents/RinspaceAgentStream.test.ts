@@ -39,3 +39,19 @@ test('stopping cancels queued chunks before preview, tools or final response', a
 	await expect(readTurnStream(stream, 'key', stop.signal, preview)).rejects.toThrow();
 	expect(preview.mock.calls).toEqual([[{ phase: 'dispatch', text: '' }], []]);
 });
+
+test('an error replaces the preview and never exposes unrecognised provider details', async () => {
+	const preview = jest.fn();
+	const stream = response(frame(1, { text: '暂存' }), frame(2, { error: 'PRIVATE_DETAIL', status: 502 }));
+	await expect(readTurnStream(stream, 'key', undefined, preview)).rejects.toThrow('琳暂时不可用，请稍后再试。');
+	expect(preview.mock.calls).toEqual([[{ phase: 'answer', text: '暂存' }], []]);
+});
+
+test.each([
+	{ status: 200, error: 'DEPENDENCY_UNAVAILABLE' },
+	{ status: 503, error: 'invalid message' },
+	{ status: 503, error: 'DEPENDENCY_UNAVAILABLE', result: {} },
+	{ status: 503, error: 'DEPENDENCY_UNAVAILABLE', operationId: 'wrong' },
+])('malformed error frames remain retryable transport failures', async bad => {
+	await expect(readTurnStream(response(frame(1, bad)), 'key')).rejects.toBeInstanceOf(TypeError);
+});
