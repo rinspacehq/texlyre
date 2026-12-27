@@ -26,6 +26,8 @@ export interface HostFileEditorAdapter {
 	selection?(): HostEditorSelection | undefined;
 	focus?(): void;
 	read(): string;
+	/** Preview the editor's serialized document without dispatching a change. */
+	preview?(content: string): string;
 	flush?(): void;
 	apply(
 		edits: readonly DocumentTextEdit[],
@@ -138,6 +140,11 @@ export class HostFileEditorService {
 		return this.editors
 			.get(HostFileEditorService.key(projectId, fileId))
 			?.read();
+	}
+
+	preview(projectId: string, fileId: string, content: string): string {
+		const editor = this.editors.get(HostFileEditorService.key(projectId, fileId));
+		return editor?.preview?.(content) ?? content;
 	}
 
 	collect(projectId: string): readonly { fileId: string; content: string }[] {

@@ -585,6 +585,46 @@ test('applies an unlinked-file patch through atomic FileStore baseline validatio
 	);
 });
 
+test('the visual editor final newline belongs to the verified patch and its undo', async () => {
+	livePlainContent = '';
+	const onPatch = jest.fn();
+	const patch = createRinspaceAgentTools({
+		...host, onPatch, previewOpenFileContent: (_, content) => content + '\n',
+	}).tools.find(t => t.name === 'apply_project_patch')!;
+	mockFiles.updateFileContentIfUnchanged.mockImplementationOnce(async () => {
+		mockFiles.getFile.mockResolvedValueOnce({ ...plainFile, content: livePlainContent! });
+		return { status: 'updated', file: mainFile };
+	});
+	const result = await patch.execute({
+		path: 'notes.md', expectedSha256: createHash('sha256').update('').digest('hex'),
+		edits: [{ startLine: 1, endLine: 1, startColumn: 1, endColumn: 1, replacement: '鸢尾花' }],
+	}, context);
+	expect(result).toMatchObject({
+		ok: true, bytes: 10, afterSha256: createHash('sha256').update('鸢尾花\n').digest('hex'),
+	});
+	expect(livePlainContent).toBe('鸢尾花\n');
+	expect(mockFiles.updateFileContentIfUnchanged).toHaveBeenCalledWith('file-plain', 'plain text', '鸢尾花\n');
+	expect(onPatch).toHaveBeenCalledWith(expect.objectContaining({
+		after: '鸢尾花\n', parts: [{ from: 0, to: 4, insert: '' }],
+	}));
+});
+
+test('a lossy serialization is rejected before changing the visual editor or creating a pending receipt', async () => {
+	livePlainContent = 'plain text';
+	const beforeWrite = jest.fn();
+	const patch = createRinspaceAgentTools({
+		...host, beforeWrite, previewOpenFileContent: () => 'rewritten text\n',
+	}).tools.find(t => t.name === 'apply_project_patch')!;
+	const result = await patch.execute({
+		path: 'notes.md', expectedSha256: createHash('sha256').update(livePlainContent).digest('hex'),
+		edits: [{ startLine: 1, endLine: 1, oldText: 'text', replacement: 'source' }],
+	}, context);
+	expect(result).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+	expect(beforeWrite).not.toHaveBeenCalled();
+	expect(mockApplyOpenFileEdits).not.toHaveBeenCalled();
+	expect(mockFiles.updateFileContentIfUnchanged).not.toHaveBeenCalled();
+});
+
 test('reads and atomically patches the live open-file draft before persistence', async () => {
 	livePlainContent = 'plain text\n用户未保存中文 $x^2$';
 	mockFiles.updateFileContentIfUnchanged.mockImplementationOnce(async () => {

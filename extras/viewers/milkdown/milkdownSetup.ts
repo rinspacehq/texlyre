@@ -252,6 +252,11 @@ export function applyMarkdownHostEdits(
 	const doc = parser(markdown);
 
 	if (!doc) throw new Error('Milkdown could not parse the host edit');
+	// The adapter may have changed since preview. Reject a lossy round trip
+	// before dispatch, while the user's document and undo history are intact.
+	if (ctx.get(serializerCtx)(doc) !== markdown) {
+		throw new Error('Milkdown cannot preserve this edit exactly');
+	}
 
 	const state = view.state;
 	const tr = closeHistory(state.tr);

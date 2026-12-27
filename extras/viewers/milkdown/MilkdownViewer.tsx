@@ -1,7 +1,7 @@
 // extras/viewers/milkdown/MilkdownViewer.tsx
 import type React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { editorViewCtx, serializerCtx, type Editor } from '@milkdown/kit/core';
+import { editorViewCtx, parserCtx, serializerCtx, type Editor } from '@milkdown/kit/core';
 import { markdownSelection } from './markdownSelection';
 import { limitSectionDepth } from './authorHeadings';
 import { createHeadingInputRule } from '@rinspacehq/markdown-writer';
@@ -221,6 +221,11 @@ const MilkdownDocumentViewer: React.FC<ViewerProps> = ({
 						});
 						return current;
 					},
+					preview: content => editor.action(ctx => {
+						const doc = ctx.get(parserCtx)(content);
+						if (!doc) throw new Error('Milkdown could not parse the host edit');
+						return ctx.get(serializerCtx)(doc);
+					}),
 					apply: (edits, origin) => {
 						let updated = '';
 						editor.action((ctx) => {
