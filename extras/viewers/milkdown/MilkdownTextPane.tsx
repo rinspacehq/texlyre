@@ -8,6 +8,8 @@ import PluginToolbar, {
 } from '@/components/common/PluginToolbar';
 import { useEditorView } from '@/hooks/editor/useEditorView';
 
+import { articleSourceHeadings } from './articleSourceHeadings';
+
 const SOURCE_PRIORITY = [
 	'markdown-bold', 'markdown-italic', 'markdown-heading2',
 	'markdown-heading3', 'markdown-bullet-list', 'markdown-link',
@@ -30,6 +32,7 @@ interface MilkdownTextPaneProps {
 	registerView?: (getContent: () => string | undefined) => void;
 	showToolbar?: boolean;
 	restrictHeadings?: boolean;
+	articleBody?: boolean;
 }
 
 const MilkdownTextPane: React.FC<MilkdownTextPaneProps> = ({
@@ -45,6 +48,7 @@ const MilkdownTextPane: React.FC<MilkdownTextPaneProps> = ({
 	registerView,
 	showToolbar = true,
 	restrictHeadings = false,
+	articleBody = false,
 }) => {
 	const editorRef = useRef<HTMLDivElement>(null);
 
@@ -62,6 +66,8 @@ const MilkdownTextPane: React.FC<MilkdownTextPaneProps> = ({
 		fileId,
 		false,
 		showToolbar,
+		false,
+		articleBody ? articleSourceHeadings : undefined,
 	);
 
 	const toolbarItems = useSyncExternalStore(

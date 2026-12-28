@@ -199,3 +199,23 @@ test('conditional image removal keeps edited and referenced files and never race
 	expect((await first.deleteAssetIfUnchanged('art', path, data, () => false)).status).toBe('conflict');
 	expect((await first.deleteAssetIfUnchanged('art', path, data, unused)).status).toBe('updated');
 });
+
+test('parallel checkout reuses each parent across separate IndexedDB connections', async () => {
+	await Promise.all([
+		first.createDirectoryPath('/assets/images/a.svg'),
+		second.createDirectoryPath('/assets/images/b.svg'),
+		first.createDirectoryPath('/assets/quiver/c.tex'),
+	]);
+	const paths = (await second.getAllFiles()).map(entry => entry.path).sort();
+	expect(paths).toEqual(['/assets', '/assets/images', '/assets/quiver']);
+});
+
+test('a legacy duplicate folder is attached once with its children and both records survive', async () => {
+	const dir = textFile('old', '/assets', '', { type: 'directory' });
+	const files = [dir, { ...dir, id: 'new' }, textFile('one', '/assets/a.txt', 'a')];
+	jest.spyOn(first, 'getAllFiles').mockResolvedValue(files);
+	const tree = await first.buildFileTree();
+	expect(tree).toHaveLength(1);
+	expect(tree[0].children?.map(node => node.name)).toEqual(['a.txt']);
+	expect(files).toHaveLength(3);
+});
