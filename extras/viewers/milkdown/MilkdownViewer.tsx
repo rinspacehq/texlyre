@@ -3,7 +3,7 @@ import type React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { editorViewCtx, parserCtx, serializerCtx, type Editor } from '@milkdown/kit/core';
 import { markdownSelection } from './markdownSelection';
-import { limitSectionDepth } from './authorHeadings';
+import { articleVisualHeadings, limitSectionDepth } from './authorHeadings';
 import { createHeadingInputRule } from '@rinspacehq/markdown-writer';
 import '@milkdown/crepe/theme/common/style.css';
 import 'katex/dist/katex.min.css';
@@ -187,7 +187,8 @@ const MilkdownDocumentViewer: React.FC<ViewerProps> = ({
 	const milkdownPlugins = useMemo(
 		() =>
 			[...(enabledPluginIds.has('image-resolver') ? [imageResolver.plugin] : []),
-				...(titledDocument ? [createHeadingInputRule(managedNonBook ? 'external' : 'first-block'), limitSectionDepth] : [])],
+				...(titledDocument ? [createHeadingInputRule(managedNonBook ? 'external' : 'first-block'), limitSectionDepth] : []),
+				...(managedNonBook && titledDocument ? [articleVisualHeadings] : [])],
 		[imageResolver, enabledPluginIds, titledDocument, managedNonBook],
 	);
 
@@ -539,6 +540,7 @@ const MilkdownDocumentViewer: React.FC<ViewerProps> = ({
 					</div>
 				) : (
 					<MilkdownTextPane
+						articleBody={Boolean(managedNonBook && titledDocument)}
 						restrictHeadings={Boolean(titledDocument)}
 						key={`text-${fileId ?? fileName}`}
 						docUrl={projectId || ''}

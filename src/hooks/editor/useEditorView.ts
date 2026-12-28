@@ -176,6 +176,7 @@ export const useEditorView = (
 	enableComments = false,
 	toolbarVisible = true,
 	enableReviews = false,
+	viewerExtension?: Extension,
 ) => {
 	const {
 		getAutoSaveEnabled,
@@ -760,7 +761,7 @@ export const useEditorView = (
 
 		const info = classifyFileType(fileName, contentToUse);
 		const completionSources: CompletionSource[] = [];
-		const extensions: Extension[] = [];
+		const extensions: Extension[] = viewerExtension ? [viewerExtension] : [];
 		const {
 			base,
 			language,
@@ -961,6 +962,7 @@ export const useEditorView = (
 		documentId,
 		enableComments,
 		enableReviews,
+		viewerExtension,
 		textContent,
 	]);
 

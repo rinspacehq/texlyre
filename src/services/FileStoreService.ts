@@ -385,6 +385,7 @@ export class FileStoreService {
 	): Promise<string> {
 		if (!this.db) await this.initialize();
 
+		const targetDb = this.requireDb();
 		const showDialog = options?.showConflictDialog ?? true;
 		const preserveTimestamp = options?.preserveTimestamp ?? false;
 
@@ -405,6 +406,25 @@ export class FileStoreService {
 
 		if (!preserveTimestamp) {
 			file.lastModified = Date.now();
+		}
+
+		// A parallel Git checkout can discover a missing parent in several
+		// writes. Resolve its identity and upsert it in one transaction.
+		if (!showDialog && file.type === 'directory' && !file.isDeleted) {
+			await this.guardWrite(async () => {
+				if (this.db !== targetDb) throw new Error(t('Workspace changed'));
+				const tx = targetDb.transaction(this.FILES_STORE, 'readwrite');
+				const entries: FileNode[] = await tx.store.index('path').getAll(file.path);
+				const current = entries.find(entry => !entry.isDeleted) ?? entries.find(entry => entry.type === 'directory');
+				if (current?.type === 'file') throw new Error(t('A file already exists at this path.'));
+				file.id = current?.id ?? file.id;
+				file.createdAt = current?.createdAt ?? file.createdAt ?? file.lastModified;
+				await tx.store.put(file);
+				await tx.done;
+			});
+			await fileHandlerService.mirrorFiles([file]);
+			fileStorageEventEmitter.emitChange();
+			return file.id;
 		}
 
 		const existingFile = await this.getFileByPath(file.path, true);
@@ -1858,17 +1878,17 @@ export class FileStoreService {
 			pathMap[file.path] = node;
 		});
 
-		files.forEach((file) => {
-			const node = pathMap[file.path];
-
-			if (file.path === '/') {
+		// Older workspaces may already contain several IDs for one directory.
+		// Attach each path once without deleting or migrating stored records.
+		Object.values(pathMap).forEach((node) => {
+			if (node.path === '/') {
 				tree.push(node);
 				return;
 			}
 
-			const lastSlashIndex = file.path.lastIndexOf('/');
+			const lastSlashIndex = node.path.lastIndexOf('/');
 			const parentPath =
-				lastSlashIndex === 0 ? '/' : file.path.substring(0, lastSlashIndex);
+				lastSlashIndex === 0 ? '/' : node.path.substring(0, lastSlashIndex);
 
 			const parentNode = pathMap[parentPath];
 			if (parentNode?.children) {

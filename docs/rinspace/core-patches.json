@@ -3,6 +3,15 @@
   "upstreamCommit": "d10e020a7c6452c83dedebf943615dcecfe65919",
   "patches": [
     {
+      "id": "viewer-input-and-directory-paths",
+      "files": ["src/hooks/editor/useEditorView.ts", "src/services/FileStoreService.ts"],
+      "purpose": "Let a viewer supply an optional CodeMirror extension. Resolve competing directory inserts atomically and render each stored path once.",
+      "tests": ["tests/components/ArticleSourceHeadings.test.ts", "tests/services/FileStoreServiceConditionalStructure.test.ts"],
+      "upstreamIssue": null,
+      "removalCondition": "Upstream accepts viewer transactions and protects directory identity across concurrent checkout writes.",
+      "integrationStatus": "Local coverage for editing, parallel creation and duplicate path display."
+    },
+    {
       "id": "scoped-build-cancellation",
       "files": ["src/contexts/LaTeXContext.tsx", "src/contexts/TypstContext.tsx", "src/types/latex.ts", "src/types/typst.ts"],
       "purpose": "Attach cancellation to the specific compile generation. A caller may disable remote Typst content for that invocation but cannot override an air gap.",
