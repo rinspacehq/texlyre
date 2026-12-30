@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { ReadableStream } from 'node:stream/web';
 import { webcrypto } from 'node:crypto';
-import type { AgentModelEvent } from '@rinspacehq/cline-embed';
+import type { AgentMessage, AgentModelEvent } from '@rinspacehq/cline-embed';
 
-import { RinspaceAgentModel } from '@extras/agents/rinspace/RinspaceAgentModel';
+import { RinspaceAgentModel, repeatedSearch } from '@extras/agents/rinspace/RinspaceAgentModel';
 import { loadRinspaceSession } from '@extras/workspace/rinspace/RinspaceSession';
 
 jest.mock('@extras/workspace/rinspace/RinspaceSession', () => ({
@@ -504,3 +504,130 @@ test('a reported service failure ends the operation without a retryable disconne
 	await expect(collect(new RinspaceAgentModel('run-1'))).rejects.toThrow('琳暂时不可用，请稍后再试。');
 	expect(fetch).toHaveBeenCalledTimes(1);
 });
+
+const rotatedLogin = () => ({
+	status: 'authenticated' as const,
+	csrfToken: 'next-proof',
+	user: { id: 'actor-1', sessionEpoch: 1, identityVersion: 1 },
+	currentSession: { sid: 'session-1', version: 2 },
+});
+
+const expireBeforeDispatch = (next: typeof loadRinspaceSession) => {
+	jest.mocked(loadRinspaceSession)
+		.mockResolvedValueOnce({ ...rotatedLogin(), csrfToken: 'first-proof', currentSession: { sid: 'session-1', version: 1 } })
+		.mockImplementationOnce(next);
+	(fetch as jest.Mock).mockResolvedValueOnce(response('{}', 401));
+};
+
+test('resumes an explicitly rejected turn once after rotation without another instruction or operation', async () => {
+	expireBeforeDispatch(async () => rotatedLogin());
+	(fetch as jest.Mock).mockResolvedValueOnce(response(JSON.stringify({
+		text: '已补齐', finishReason: 'stop', requestId: 'receipt',
+		usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 },
+	})));
+	const delivery = jest.fn();
+	const model = new RinspaceAgentModel('run-1', () => 'edit', undefined, delivery);
+	const controller = new AbortController();
+	const events: AgentModelEvent[] = [];
+	for await (const e of model.stream({
+		messages: [{ id: 'user-1', role: 'user', createdAt: 1, content: [{ type: 'text', text: '补齐缺失的命令' }] }],
+		tools: [], signal: controller.signal,
+	})) events.push(e);
+	expect(events.at(-1)).toMatchObject({ type: 'finish', requestId: 'receipt' });
+	expect(fetch).toHaveBeenCalledTimes(2);
+	const [first, retry] = (fetch as jest.Mock).mock.calls;
+	expect(retry[0]).toBe(first[0]);
+	expect(retry[1].body).toBe(first[1].body);
+	expect(retry[1].signal).toBe(controller.signal);
+	expect(first[1].headers['X-Rinspace-CSRF']).toBe('first-proof');
+	expect(retry[1].headers['X-Rinspace-CSRF']).toBe('next-proof');
+	expect(delivery.mock.calls.map(([event]) => event.type)).toEqual(['prepare', 'dispatch', 'confirmed']);
+});
+
+test.each([
+	['different user', { id: 'other' }, {}],
+	['different login', {}, { sid: 'session-2' }],
+	['different epoch', { sessionEpoch: 2 }, {}],
+	['identity change', { identityVersion: 2 }, {}],
+	['unchanged login version', {}, { version: 1 }],
+	['older login version', {}, { version: 0 }],
+] as const)('does not resend a document on %s', async (_name, user, session) => {
+	const login = rotatedLogin();
+	expireBeforeDispatch(async () => ({
+		...login, user: { ...login.user, ...user }, currentSession: { ...login.currentSession, ...session },
+	}));
+	await expect(collect(new RinspaceAgentModel('run-1'))).rejects.toThrow('登录状态已失效');
+	expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+test('does not loop on a second rejection, or forward text after a failed restoration', async () => {
+	expireBeforeDispatch(async () => rotatedLogin());
+	(fetch as jest.Mock).mockResolvedValueOnce(response('{}', 401));
+	await expect(collect(new RinspaceAgentModel('run-1'))).rejects.toThrow('登录状态已失效');
+	expect(fetch).toHaveBeenCalledTimes(2);
+	expireBeforeDispatch(async () => { throw new Error('signed out'); });
+	await expect(collect(new RinspaceAgentModel('run-2'))).rejects.toThrow('登录状态已失效');
+	expect(fetch).toHaveBeenCalledTimes(3);
+});
+
+test('cancelling during login restoration does not replay the rejected turn', async () => {
+	const controller = new AbortController();
+	expireBeforeDispatch(async () => { controller.abort(); return rotatedLogin(); });
+	await expect(collect(new RinspaceAgentModel('run-1'), controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
+	expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+function searches(id: string, queries: string[], offset = 0, line = 10): AgentMessage[] {
+	return [
+		{ id, role: 'assistant', createdAt: 1, content: queries.map(query => ({
+			type: 'tool-call', toolCallId: id + query, toolName: 'search_project', input: { query, offset, maxResults: 100 },
+		})) },
+		{ id: id + '-output', role: 'tool', createdAt: 2, content: queries.map(query => ({
+			type: 'tool-result', toolCallId: id + query, toolName: 'search_project', output: { query, matches: [{ path: 'moments.tex', line }] },
+		})) },
+	];
+}
+
+test('matches complete single and parallel search cycles only when evidence is unchanged', () => {
+	const pair = ['\\Expect', '\\Prob'];
+	const first = searches('a', pair);
+	const again = searches('b', pair.slice().reverse());
+	expect(repeatedSearch([...first, ...again])).toBe(true);
+	expect(repeatedSearch([...first, ...again.slice(0, 1)])).toBe(false);
+	expect(repeatedSearch([...first, ...searches('b', pair, 100)])).toBe(false);
+	expect(repeatedSearch([...first, ...searches('b', pair, 0, 24)])).toBe(false);
+	expect(repeatedSearch([...first, { role: 'user', id: 'u', createdAt: 3, content: [{ type: 'text', text: '再查一次' }] }, ...again])).toBe(false);
+	const cycle = [...pair, '\\Cov', '\\indep'].flatMap((q, i) => searches(String(i), [q]));
+	expect(repeatedSearch(cycle)).toBe(false);
+	expect(repeatedSearch([...cycle, ...cycle])).toBe(true);
+	again[1].content.push({ type: 'tool-result', toolName: 'read_project_files', toolCallId: 'r', output: {} });
+	expect(repeatedSearch([...first, ...again])).toBe(false);
+	const failed = searches('c', pair);
+	Object.assign(failed[1].content[0], { isError: true });
+	expect(repeatedSearch([...first, ...failed])).toBe(false);
+});
+
+test.each([['edit', true], ['ask', true], ['edit', false]] as const)(
+	'only narrows search for the next supported editing dispatch (%s, scopes %s)', async (mode, enabled) => {
+		(fetch as jest.Mock).mockResolvedValue(response(JSON.stringify({
+			text: '继续', finishReason: 'stop', requestId: 'r2',
+			usage: { inputTokens: 8, outputTokens: 3, cacheReadTokens: 0, cacheWriteTokens: 0 },
+		})));
+		const model = new RinspaceAgentModel('run', () => mode, undefined, undefined, undefined,
+			undefined, undefined, undefined, undefined, 'actor-1', enabled);
+		const messages = ['\\Expect', '\\Prob', '\\Expect', '\\Prob'].flatMap((q, i) => searches(String(i), [q]));
+		const tools = ['read_project_files', 'search_project', 'apply_project_patch'].map(name => ({
+			name, description: name, inputSchema: { type: 'object' },
+		}));
+		for await (const _ of model.stream({ messages, tools })) { /* consume */ }
+		const req = JSON.parse((fetch as jest.Mock).mock.calls[0][1].body);
+		expect(req.tools).toEqual(tools);
+		expect(req.messages).toHaveLength(messages.length);
+		expect(req.toolScope).toEqual(enabled && mode === 'edit' ? ['read_project_files', 'apply_project_patch'] : undefined);
+		messages.push({ id: 'r', role: 'tool', createdAt: 3, content: [
+			{ type: 'tool-result', toolName: 'read_project_files', toolCallId: 'read', output: {} },
+		] });
+		for await (const _ of model.stream({ messages, tools })) { /* consume */ }
+		expect(JSON.parse((fetch as jest.Mock).mock.calls[1][1].body).toolScope).toBeUndefined();
+	},
+);

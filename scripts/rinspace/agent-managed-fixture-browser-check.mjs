@@ -1969,7 +1969,7 @@ async function runManagedAgentProject(client, scenario, agentFixture) {
 			client,
 			`(() => {
 				const button = [...document.querySelectorAll('section[data-role="agent"] button')]
-					.find(candidate => candidate.textContent?.trim() === '发送');
+					.find(candidate => candidate.getAttribute('aria-label') === '发送');
 				if (!(button instanceof HTMLButtonElement) || button.disabled) return false;
 				button.click();
 				return true;
@@ -2710,7 +2710,7 @@ try {
 	agentFixture.failureGuard = true;
 	await evaluate(client, `(() => {
 		const button = [...document.querySelectorAll('section[data-role="agent"] button')]
-			.find(candidate => candidate.textContent?.trim() === '新任务');
+			.find(candidate => candidate.getAttribute('aria-label') === '新任务');
 		if (!(button instanceof HTMLButtonElement)) throw new Error('New task button missing');
 		button.click();
 	})()`);
@@ -2726,12 +2726,12 @@ try {
 	while (Date.now() < guardDeadline) {
 		const sample = await evaluate(client, `(() => {
 			const panel = document.querySelector('section[data-role="agent"]');
-			const button = [...panel.querySelectorAll('button')].find(candidate => candidate.textContent?.trim() === '发送');
+			const button = [...panel.querySelectorAll('button')].find(candidate => candidate.getAttribute('aria-label') === '发送');
 			const canSend = button instanceof HTMLButtonElement && !button.disabled;
 			return { canSend, recovered: panel.textContent.includes('已定位并读取入口文件'), error: panel.querySelector('.ui-message[data-tone="error"]')?.textContent ?? '' };
 		})()`);
 		if (!guardSent && sample.canSend) {
-			await evaluate(client, `([...document.querySelectorAll('section[data-role="agent"] button')].find(button => button.textContent?.trim() === '发送')).click()`);
+			await evaluate(client, `([...document.querySelectorAll('section[data-role="agent"] button')].find(button => button.getAttribute('aria-label') === '发送')).click()`);
 			guardSent = true;
 		}
 		if (sample.error) throw new Error(sample.error);

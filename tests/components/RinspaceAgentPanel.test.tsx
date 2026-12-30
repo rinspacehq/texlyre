@@ -55,6 +55,11 @@ jest.mock('@rinspacehq/cline-embed/ui', () => ({
 jest.mock('@src/components/common/Icons', () => ({
 	ChatIcon: () => <span />,
 	ChevronDownIcon: () => <span />,
+	HistoryIcon: () => <span />,
+	MoreHorizontalIcon: () => <span />,
+	OptionsIcon: () => <span />,
+	PlusIcon: () => <span />,
+	StopIcon: () => <span />,
 	ChevronUpIcon: () => <span />,
 }));
 
@@ -745,5 +750,30 @@ test('reconnecting leaves the current draft unsent', async () => {
 	fireEvent.click(reconnect);
 	await waitFor(() => expect(screen.getByRole('button', { name: '发送' })).toBeEnabled());
 	expect(field).toHaveValue('只修改第二章');
+	expect(mockCreate).not.toHaveBeenCalled();
+});
+
+test('keeps conversation controls in the title and actions below the draft when menus open', async () => {
+	render(<RinspaceAgentPanel context={context} projectId="project-1" />);
+	const field = screen.getByLabelText('给琳的消息');
+	await waitFor(() => expect(field).toBeEnabled());
+	const composer = field.closest('.rinspace-agent-composer')!;
+	const controls = composer.querySelector('.lin-compose-tools')!;
+	expect(field.nextElementSibling).toBe(controls);
+	expect(controls.firstElementChild).toHaveAttribute('aria-label', '添加引用');
+	expect(controls.lastElementChild).toContainElement(screen.getByRole('button', { name: '发送' }));
+	expect(screen.getByRole('button', { name: '新任务' }).closest('.ui-panel-header')).toBeTruthy();
+	const menu = screen.getByTitle('更多操作');
+	expect(menu.closest('.ui-panel-header')).toBeTruthy();
+	fireEvent.change(field, { target: { value: '未发送的指令' } });
+	fireEvent.click(menu);
+	expect(menu.parentElement).toHaveAttribute('open');
+	fireEvent.keyDown(menu, { key: 'Escape' });
+	expect(menu.parentElement).not.toHaveAttribute('open');
+	fireEvent.click(controls.firstElementChild!);
+	const search = screen.getByLabelText('搜索项目文件');
+	fireEvent.keyDown(search, { key: 'Escape' });
+	expect(screen.queryByLabelText('搜索项目文件')).not.toBeInTheDocument();
+	expect(field).toHaveValue('未发送的指令');
 	expect(mockCreate).not.toHaveBeenCalled();
 });

@@ -211,6 +211,46 @@ export type InstructionEvent =
 	| { type: 'dispatch'; id: string; operationId: string }
 	| { type: 'confirmed' | 'rejected'; id: string };
 
+// Compare complete consecutive cycles of search batches, including their evidence. A new
+// instruction, a write, a different page of results or a partial batch resets it.
+export function repeatedSearch(history: readonly AgentMessage[]): boolean {
+	let end = history.length;
+	const batch = () => {
+		const outputs = new Map<string, unknown>();
+		while (end && history[end - 1].role === 'tool') {
+			for (const part of history[--end].content) {
+				if (part.type !== 'tool-result' || part.toolName !== 'search_project' ||
+					part.isError || outputs.has(part.toolCallId)) return;
+				outputs.set(part.toolCallId, part.output);
+			}
+		}
+		if (!outputs.size || !end) return;
+		const calls = history[--end];
+		if (calls.role !== 'assistant') return;
+		const pairs: string[] = [];
+		for (const part of calls.content) {
+			if (part.type === 'reasoning' || part.type === 'text') continue;
+			if (part.type !== 'tool-call' || part.toolName !== 'search_project' || !outputs.has(part.toolCallId)) return;
+			pairs.push(JSON.stringify([part.input, outputs.get(part.toolCallId)]));
+			outputs.delete(part.toolCallId);
+		}
+		if (outputs.size || !pairs.length) return;
+		return JSON.stringify(pairs.sort());
+	};
+	// The model may issue individual queries in a loop (A,B,A,B) or
+	// bundle the same queries in parallel. Compare at most eight rounds
+	// per cycle. Never search past a non-search batch.
+	const recent: string[] = [];
+	while (recent.length < 16) {
+		const next = batch();
+		if (next === undefined) break;
+		recent.push(next);
+		const size = recent.length / 2;
+		if (Number.isInteger(size) && recent.slice(0, size).every((value, i) => value === recent[i + size])) return true;
+	}
+	return false;
+}
+
 export class RinspaceAgentModel implements AgentModel {
 	// Freeze discovery hints per instruction. Reopening a file between two
 	// tool rounds must not rewrite history or change a retry's operation key.
@@ -233,6 +273,7 @@ export class RinspaceAgentModel implements AgentModel {
 		private readonly preview?: PreviewListener,
 		private readonly trace?: import('./RinspaceAgentTrace').AgentTrace,
 		private readonly actorId?: string,
+		private readonly supportsToolScopes = false,
 	) {}
 
 	async *stream(request: AgentModelRequest): AsyncIterable<AgentModelEvent> {
@@ -281,10 +322,21 @@ export class RinspaceAgentModel implements AgentModel {
 			}
 		}
 		if (sensitiveData(messages)) throw new Error(privateNotice);
+		// Keep the original history and authorization intact. Remove only search
+		// from this dispatch. The next successful read or edit restores the kit.
+		let scope = this.toolScope;
+		let progress = '';
+		if (mode === 'edit' && this.supportsToolScopes && repeatedSearch(history)) {
+			const allowed = scope ?? request.tools.map(tool => tool.name);
+			if (allowed.includes('search_project') && allowed.includes('read_project_files')) {
+				scope = allowed.filter(name => name !== 'search_project');
+				progress = '\nThe last searches repeated the same results. Use the evidence already found. Read only missing source ranges and continue the requested work now.';
+			}
+		}
 		const projectedRequest = {
 			...(mode === 'edit' ? {} : { readOnly: true }),
-			...(this.toolScope ? { toolScope: this.toolScope } : {}),
-			systemPrompt: mode === 'edit' ? request.systemPrompt :
+			...(scope ? { toolScope: scope } : {}),
+			systemPrompt: mode === 'edit' ? (progress ? (request.systemPrompt ?? '') + progress : request.systemPrompt) :
 				(request.systemPrompt ?? '') + '\n当前只读，不能写入、编译、提交或推送。' +
 				(mode === 'plan' ? '请先调查并引用路径和行号。单独写一行“约束：…”，再按“1. 具体动作 | 项目相对路径 | 验收条件”列步骤，每步一行。多个路径用逗号隔开，未知写待定位。等待作者决定。' : '直接回答问题。'),
 			messages,
@@ -327,23 +379,39 @@ export class RinspaceAgentModel implements AgentModel {
 		if (instruction) this.delivery?.({ type: 'dispatch', id: instruction, operationId: operationKey });
 		let result: Response;
 		const sent = Date.now();
-		try {
-			result = await fetch(
-				`/rinspace/api/editor/v1/agent/runs/${encodeURIComponent(this.runId)}/turns`,
-				{
-					method: 'POST',
-					credentials: 'include',
-					cache: 'no-store',
-					signal: request.signal,
-					headers: {
-						Accept: this.preview ? 'application/x-ndjson' : 'application/json',
-						...(this.trace?.active && this.preview ? { 'X-Rinspace-Agent-Timing': '1' } : {}),
-						'Content-Type': 'application/json',
-						'X-Rinspace-CSRF': session.csrfToken,
-					},
-					body,
+		const send = (csrfToken: string) => fetch(
+			`/rinspace/api/editor/v1/agent/runs/${encodeURIComponent(this.runId)}/turns`,
+			{
+				method: 'POST',
+				credentials: 'include',
+				cache: 'no-store',
+				signal: request.signal,
+				headers: {
+					Accept: this.preview ? 'application/x-ndjson' : 'application/json',
+					...(this.trace?.active && this.preview ? { 'X-Rinspace-Agent-Timing': '1' } : {}),
+					'Content-Type': 'application/json',
+					'X-Rinspace-CSRF': csrfToken,
 				},
-			);
+				body,
+			},
+		);
+		try {
+			result = await send(session.csrfToken);
+			if (result.status === 401) {
+				// Access can expire between the session check and dispatch. Require
+				// proof of rotation within this login. Reuse the exact operation key
+				// and payload, without re-running tools or queuing the prompt twice.
+				const renewed = await loadRinspaceSession(fetch, request.signal).catch(() => undefined);
+				request.signal?.throwIfAborted();
+				if (renewed &&
+					renewed.user.id === session.user.id &&
+					renewed.user.sessionEpoch === session.user.sessionEpoch &&
+					renewed.user.identityVersion === session.user.identityVersion &&
+					renewed.currentSession.sid === session.currentSession.sid &&
+					renewed.currentSession.version > session.currentSession.version) {
+					result = await send(renewed.csrfToken);
+				}
+			}
 		} catch (error) {
 			if (request.signal?.aborted) throw error;
 			yield retryableTurnFailure('连接琳时网络出错，请稍后再试。');
