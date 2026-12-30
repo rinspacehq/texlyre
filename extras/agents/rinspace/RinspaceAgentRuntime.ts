@@ -576,6 +576,7 @@ export class RinspaceAgentController {
 				},
 				toolHost.trace,
 				toolHost.actorId,
+				config.toolScopes === true,
 			),
 			consumePendingUserMessage: () => controllerRef.current?.takeSteer(),
 			systemPrompt: RINSPACE_AGENT_SYSTEM_PROMPT,

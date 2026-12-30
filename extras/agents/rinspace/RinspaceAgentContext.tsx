@@ -57,8 +57,7 @@ export function AgentContextBar({ projectId, pinned, references, editor, diagnos
 	const temporary = editor.implicit;
 	const label = (item: Reference) => [item.path, item.location].filter(Boolean).join(' · ');
 	return <div className="lin-context">
-		<button type="button" onClick={() => setOpen(!open)} aria-expanded={open} aria-label="添加引用" title="添加引用">＋</button>
-		{open && <div className="lin-file-picker" onKeyDown={e => { if (e.key === 'Escape') setOpen(false); }}>
+		{open && <div className="lin-file-picker">
 			<input autoFocus aria-label="搜索项目文件" placeholder="搜索项目文件" value={filter} onChange={e => setFilter(e.target.value)} />
 			<small>{byteSize(withReferences('', temporary ? [...pinned, temporary] : pinned))} 字节引用 · 排除隐藏文件和二进制内容</small>
 			<label><input type="checkbox" checked={references.outline} onChange={references.toggleOutline} />

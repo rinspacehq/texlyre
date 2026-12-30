@@ -33,7 +33,7 @@ export function ActionPalette({ actions, choose, close, settings }: {
 	}}>
 		<input type="search" autoFocus aria-label="搜索操作和设置" value={query} onChange={e => filter(e.target.value)} />
 		<ActionList actions={actions} choose={choose} query={query} />
-		{'设置 偏好 模型 预算 索引 术语 费用'.includes(query.trim()) && <button type="button" onClick={settings}>打开能力和偏好设置</button>}
+		{'设置 偏好 模型 预算 索引 术语 费用'.includes(query.trim()) && <button type="button" onClick={settings}>配置工具与偏好</button>}
 		<button type="button" onClick={close}>关闭命令</button>
 	</div>;
 }
@@ -44,7 +44,6 @@ export function StartActions({ actions, choose, recent, history }: {
 	return <div className="lin-starters">
 		<ActionList actions={actions.slice(0, 3)} choose={choose} />
 		{recent && <button type="button" onClick={history}>最近任务 · {(recent.title ?? recent.lines[0]?.text)?.slice(0, 42)}</button>}
-		<small>Ctrl / ⌘ + Alt + I · 命令 · Shift 右键打开系统菜单</small>
 	</div>;
 }
 
