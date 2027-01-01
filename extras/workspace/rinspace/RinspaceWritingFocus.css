@@ -1,0 +1,79 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+@media (max-width: 759px) {
+  html[data-app-writer] .app-container > header[data-role="editor"] > .header-right > .ui-actions:has(.user-dropdown-button),
+  html[data-app-writer] header[data-role="editor"] > .header-left,
+  html[data-app-writer] header[data-role="editor"] > .header-center { display: none; }
+  html[data-app-writer] header[data-role="editor"] > .header-right {
+    margin: 0;
+    width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+  html[data-app-writer] .editor-tabs-container .editor-tab-action { min-height: 36px; }
+  html[data-rin-writing] .mobile-bottom-nav { display: none !important; }
+  html[data-rin-writing] .app-container > header,
+  html[data-rin-writing] .editor-tabs-container,
+  html[data-rin-writing] .ui-panel-header[data-role="plugin"]:has(~ .editor-main-container [data-rin-input]),
+  html[data-rin-writing] .editor-toolbar:has(+ .editor-main-container [data-rin-input]),
+  html[data-rin-writing] .ui-viewer:has([data-rin-input]) > [data-role="plugin"] {
+    display: none;
+  }
+  html[data-rin-writing] .app-container {
+    position: fixed;
+    inset: var(--rin-writing-top) 0 auto;
+    height: calc(var(--rin-writing-height) - 44px - env(safe-area-inset-bottom)) !important;
+    --mobile-nav-height: 0px;
+  }
+  html[data-rin-writing] .main-content { margin-bottom: 0; }
+  html[data-rin-writing] .editor-container-outer:has([data-rin-input]) { min-height: 0; }
+  html[data-app-writer] .milkdown-visual-pane .rin-markdown-document .ProseMirror h1 {
+    font-size: 1.45rem;
+    line-height: 1.4;
+    margin-block: .5em;
+  }
+  html[data-app-writer] .milkdown-visual-pane .rin-markdown-document .ProseMirror { padding: 10px 14px; }
+  html[data-rin-writing] .app-container:has(.milkdown-editor-shell .rinspace-document-toolbar):has(.ProseMirror[data-rin-input]) {
+    height: calc(var(--rin-writing-height) - env(safe-area-inset-bottom)) !important;
+  }
+  html[data-rin-writing] .milkdown-editor-shell:has(.ProseMirror[data-rin-input]) .rinspace-document-toolbar {
+    order: 2;
+    flex: 0 0 44px;
+    padding-inline-end: 60px;
+    border-top: 1px solid var(--accent-border);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  html[data-rin-writing] .rinspace-document-toolbar > .ui-toolbar {
+    min-width: 0;
+    flex: 1 0 auto;
+  }
+  html[data-rin-writing] .rinspace-document-toolbar [data-item="fullscreen"] { display: none; }
+  .rin-writing-tools[data-source="false"] { left: auto; padding-inline: 0; width: 58px; }
+  .rin-writing-tools[data-source="false"] > div { display: none; }
+  .rin-writing-tools {
+    position: fixed;
+    inset: calc(var(--rin-writing-top) + var(--rin-writing-height) - 44px - env(safe-area-inset-bottom)) 0 auto;
+    display: flex;
+    height: calc(44px + env(safe-area-inset-bottom));
+    padding: 0 6px env(safe-area-inset-bottom);
+    box-sizing: border-box;
+    border-top: 1px solid var(--accent-border);
+    background: var(--editor-background, var(--pico-background-color));
+    z-index: var(--mobile-z-navigation, 100);
+  }
+  .rin-writing-tools > div { display: flex; flex: 1; overflow-x: auto; scrollbar-width: none; }
+  .rin-writing-tools button {
+    flex: none;
+    width: auto;
+    min-width: 40px;
+    min-height: 42px;
+    margin: 0;
+    padding: 0 8px;
+    border: 0;
+    background: transparent;
+    color: var(--text-color);
+    font: 500 18px/1 system-ui;
+    touch-action: manipulation;
+  }
+  .rin-writing-tools > button { color: var(--pico-primary); font-size: 15px; }
+}

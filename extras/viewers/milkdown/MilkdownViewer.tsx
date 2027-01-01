@@ -2,6 +2,8 @@
 import type React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { editorViewCtx, parserCtx, serializerCtx, type Editor } from '@milkdown/kit/core';
+import { appLaunch } from '../../workspace/rinspace/RinspaceAppEntry';
+import { trackWritingPosition } from './AppReadingPosition';
 import { markdownSelection } from './markdownSelection';
 import { articleVisualHeadings, limitSectionDepth } from './authorHeadings';
 import { createHeadingInputRule } from '@rinspacehq/markdown-writer';
@@ -40,6 +42,7 @@ import { getEnabledMilkdownPluginIds } from './settings';
 import { PLUGIN_NAME, PLUGIN_VERSION } from './MilkdownViewerPlugin';
 import { applyMarkdownHostEdits, readMarkdown } from './milkdownSetup';
 import './styles.css';
+import { linkNavigationService } from '@/services/LinkNavigationService';
 import MarkdownBookPanel from './MarkdownBookPanel';
 import { readMarkdownBook } from './MarkdownBookFiles';
 import { createNamedLogger } from '@/logging';
@@ -206,7 +209,7 @@ const MilkdownDocumentViewer: React.FC<ViewerProps> = ({
 			const projectId = fileStoreService.getCurrentProjectId();
 			if (!projectId || !fileId) return;
 
-			unregisterHostEditorRef.current = hostFileEditorService.registerAdapter(
+			const unregister = hostFileEditorService.registerAdapter(
 				projectId,
 				fileId,
 				{
@@ -236,6 +239,11 @@ const MilkdownDocumentViewer: React.FC<ViewerProps> = ({
 					},
 				},
 			);
+			const context = pluginRegistry.getWorkspaceExtensions().host?.getCurrentContext?.();
+			const writing = context?.mode === 'managed' && context.binding.workspaceId === projectId &&
+				'ReactNativeWebView' in window && appLaunch(window.location, context.binding.repositoryFullName || '');
+			const stop = writing ? trackWritingPosition(editor.action(ctx => ctx.get(editorViewCtx)), projectId, fileId) : undefined;
+			unregisterHostEditorRef.current = () => { stop?.(); unregister(); };
 		},
 		[fileId],
 	);
@@ -432,6 +440,10 @@ const MilkdownDocumentViewer: React.FC<ViewerProps> = ({
 
 	const headerControls = (
 		<>
+			{!managedNonBook && titledDocument && <button type="button" className="button rin-chapter-index"
+				onClick={() => void linkNavigationService.navigate({ type: 'file', value: '/main.md', from: 0, to: 0, fileType: 'markdown' })}>
+				{t('Book chapters')}
+			</button>}
 			<PluginControlGroup>
 				<button
 					type='button'

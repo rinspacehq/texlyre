@@ -159,3 +159,40 @@ test('preview binds paths, branch, HEAD and live authoring scope before committi
  const oid = await gitService.commit('project-ff', 'Scope', null, async () => {}, expected);
  expect(await git.resolveRef({ ...options, ref: 'HEAD' })).toBe(oid);
 });
+
+describe('mobile managed workspace', () => {
+ afterEach(() => { jest.restoreAllMocks(); });
+ test.each(['clean', 'dirty', 'pending', 'diverged', 'stale fetch'])('reopening a %s tree', async state => {
+  const { initial, remote, fs, options } = await fixture();
+  const { refreshAppSource } = await import('@extras/workspace/rinspace/RinspaceAppSync');
+  const { gitSyncService: sync } = await import('@src/services/GitSyncService');
+  const config = {
+   providerId: 'rinspace-gitea-session', repositoryId: 'b/123', repositoryLabel: 'b/123',
+   branch: 'main', credentialSource: 'history' as const, managed: true, syncBase: { localOid: initial, remoteOid: initial },
+  };
+  const fetched = {
+   temporaryBranch: 'publication-receipt', providerName: 'Gitea', repositoryLabel: 'b/123',
+   remoteBranch: 'main', remoteOid: state === 'stale fetch' ? initial : remote, localOid: remote,
+  };
+  const fetch = jest.spyOn(sync, 'fetchForMerge').mockResolvedValue(fetched);
+  const seen = jest.spyOn(sync, 'markFetchedSynced').mockResolvedValue();
+  const discard = jest.spyOn(sync, 'discardFetched').mockResolvedValue();
+  if (['dirty', 'pending', 'diverged'].includes(state)) {
+   await fs.promises.writeFile('/main.md', 'My edits', 'utf8');
+   if (state !== 'dirty') {
+    await git.add({ ...options, filepath: 'main.md' });
+    const local = await git.commit({ ...options, message: 'Keep local', author });
+    if (state === 'diverged') config.syncBase = { localOid: local, remoteOid: local };
+   }
+  }
+  const before = await gitService.getHeadOid('project-ff');
+  await refreshAppSource('project-ff', config, remote, { getSecret: jest.fn() }, new AbortController().signal);
+  const clean = state === 'clean';
+  expect(await gitService.getHeadOid('project-ff')).toEqual(clean ? remote : before);
+  expect(await fs.promises.readFile('/rinspace.yaml', 'utf8')).toBe(clean ? published : draft);
+  if (['dirty', 'pending', 'diverged'].includes(state)) expect(await fs.promises.readFile('/main.md', 'utf8')).toBe('My edits');
+  expect(seen).toHaveBeenCalledTimes(clean ? 1 : 0);
+  expect(fetch).toHaveBeenCalledTimes(['dirty', 'pending'].includes(state) ? 0 : 1);
+  expect(discard).toHaveBeenCalledTimes(fetch.mock.calls.length);
+ });
+});

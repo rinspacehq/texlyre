@@ -15,6 +15,7 @@ import {
 	fileStoreService,
 } from '@/services/FileStoreService';
 import { getMimeType, isBinaryFile } from '@/utils/fileUtils';
+import { appEntryFile, appLaunch } from './RinspaceAppEntry';
 import { replaceHash } from '@/utils/urlUtils';
 import { managedLocalProfileScope } from '@/workspace/LocalProfile';
 
@@ -581,7 +582,20 @@ export async function prepareManagedGit(
 			? { localOid: binding.baseCommit, remoteOid: binding.baseCommit }
 			: undefined,
 	);
-	if (localHead) return binding.baseCommit;
+	if (localHead) {
+		if (hasMatchingBase && previous && workspace.ref === 'main' && canPush && 'ReactNativeWebView' in window &&
+			window === window.top && appLaunch(window.location, workspace.repository.fullName)) {
+			const { refreshAppSource } = await import('./RinspaceAppSync');
+			try {
+				await refreshAppSource(project.id, previous, workspace.remoteHead, browserSessionSecrets, signal);
+			} catch {
+				// The bridge compares the actual saved base with the resolved remote
+				// head and reports unsynchronized work. Keep the existing local tree.
+				if (signal.aborted) throw signal.reason;
+			}
+		}
+		return binding.baseCommit;
+	}
 
 	let fetched: Awaited<ReturnType<typeof gitSyncService.fetchForMerge>> = null;
 	try {
@@ -897,7 +911,16 @@ export class RinspaceManagedWorkspaceRuntime {
 		);
 		this.assertCurrent(generation, signal);
 		this.stopManifestWatch?.();
-		const requestedFile = normalizeIntent(intent).file;
+		const requestedFile = normalizeIntent(intent).file ?? await appEntryFile(
+			materialized.workspaceId, resolved.repository.fullName,
+			async path => (await fileStoreService.getFileByPath(path, false))?.type === 'file',
+			async () => {
+				const { readMarkdownBook } = await import('../../viewers/milkdown/MarkdownBookFiles');
+				const first = (await readMarkdownBook()).catalog.chapters[0];
+				return first && '/' + first.path;
+			},
+		);
+		this.assertCurrent(generation, signal);
 		if (requestedFile) {
 			const file = await fileStoreService.getFileByPath(requestedFile, false);
 			if (!file || file.type !== 'file') throw new Error('Requested file is unavailable');

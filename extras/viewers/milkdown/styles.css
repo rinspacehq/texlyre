@@ -300,3 +300,60 @@
 .rinspace-document-toolbar { display: flex; align-items: center; gap: 4px; }
 .rinspace-document-toolbar > .plugin-toolbar { flex: 1; min-width: 0; }
 .rinspace-quiver-frame { width: 100%; height: min(65vh, 650px); border: 1px solid var(--pico-muted-border-color); }
+
+.rinspace-book-catalog .rin-chapter-more,
+.ui-viewer .rin-chapter-index { display: none; }
+
+.rin-chapter-path { display: contents; }
+.rin-chapter-path > summary { display: none; }
+@media (max-width: 759px) {
+  html[data-app-writer] .ui-viewer .rin-chapter-index {
+    display: inline-flex;
+    white-space: nowrap;
+    width: auto;
+    min-height: 36px;
+    margin: 0;
+    padding: 0 8px;
+  }
+  html[data-app-writer] .ui-viewer [data-role="plugin"]:has(.rin-chapter-index) > .ui-list-content {
+    display: none;
+  }
+  html[data-app-writer] .rinspace-book-catalog { width: 100%; padding: 12px; }
+  html[data-app-writer] .rinspace-book-catalog > .ui-toolbar { gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+  html[data-app-writer] .rinspace-book-catalog h2 { font-size: 18px; overflow-wrap: anywhere; }
+  html[data-app-writer] .rinspace-book-catalog .ui-list-item {
+    min-height: 48px;
+    padding: 1px 4px 1px 10px;
+    gap: 0;
+    border-width: 0 0 1px;
+    border-radius: 0;
+  }
+  html[data-app-writer] .rinspace-book-catalog .rinspace-chapter-open {
+    min-width: 0;
+    align-items: flex-start;
+    justify-content: center;
+    text-align: start;
+    overflow-wrap: anywhere;
+  }
+  html[data-app-writer] .rinspace-book-catalog .rinspace-chapter-open strong { font-size: 15px; font-weight: 500; }
+  html[data-app-writer] .rinspace-book-catalog .rin-chapter-more {
+    font-size: 14px;
+    border-color: transparent;
+    background: transparent;
+  }
+  html[data-app-writer] .rinspace-book-catalog > ol { gap: 0; }
+  html[data-app-writer] .rinspace-book-catalog .ui-list-item { margin-block: 0; }
+  html[data-app-writer] .rinspace-book-catalog .rinspace-chapter-open .ui-meta { display: none; }
+  html[data-app-writer] .rinspace-book-catalog .ui-actions { width: 100%; flex-wrap: wrap; gap: 2px; }
+  html[data-app-writer] .rinspace-book-catalog .ui-actions[data-expanded="false"] { display: none; }
+  html[data-app-writer] .rinspace-book-catalog .ui-actions button,
+  html[data-app-writer] .rinspace-book-catalog .rin-chapter-more {
+    display: inline-flex;
+    width: 42px;
+    height: 44px;
+    align-items: center;
+    justify-content: center;
+  }
+  html[data-app-writer] .rin-chapter-path { display: block; margin: 0; }
+  html[data-app-writer] .rin-chapter-path > summary { display: list-item; padding-block: 8px; }
+}
