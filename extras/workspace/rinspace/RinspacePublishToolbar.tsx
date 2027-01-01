@@ -18,6 +18,8 @@ import RinspaceProjectEdit from './RinspaceProjectEdit';
 import RinspacePublicationMeta from './RinspacePublicationMeta';
 import type { ProjectManagementResult } from './RinspaceProjectCreation';
 import type { ProjectManagementIntent } from './RinspaceProjectCreation';
+import RinspaceWritingFocus from './RinspaceWritingFocus';
+import { connectAppWriter } from './RinspaceAppWriter';
 import { rinspaceAuthoringActivity } from './RinspaceAuthoringActivity';
 import RinspaceLegacyDraftRecovery from './RinspaceLegacyDraftRecovery';
 
@@ -30,7 +32,7 @@ export default function RinspacePublishToolbar(props: Props) {
 function RinspacePublishControls({ projectId, runtime }: Props) {
 	const { user } = useAuth();
 	const secrets = useSecrets();
-	const [projection, setProjection] = useState<{ project: WorkspaceCatalogProject; projectId: string; epoch: number; context: ReturnType<RinspaceManagedWorkspaceRuntime['getCurrentContext']> } | null>(null);
+	const [projection, setProjection] = useState<{ project: WorkspaceCatalogProject; projectId: string; epoch: number; remoteHead?: string; context: ReturnType<RinspaceManagedWorkspaceRuntime['getCurrentContext']> } | null>(null);
 	const [open, setOpen] = useState(false);
 	const [notice, setNotice] = useState('');
 	const [pending, setPending] = useState<ProjectManagementResult | null>(null);
@@ -48,6 +50,22 @@ function RinspacePublishControls({ projectId, runtime }: Props) {
 	const [busy, setBusy] = useState(false);
 	const [synchronizing, setSynchronizing] = useState(false);
 	const accepting = useRef(false);
+	const appWriter = useRef<ReturnType<typeof connectAppWriter>>(undefined);
+	const appBusy = useRef(false);
+	const [inApp, setInApp] = useState(false);
+	useEffect(() => { appBusy.current = busy || synchronizing || checking; }, [busy, synchronizing, checking]);
+	useEffect(() => {
+		const context = runtime.getCurrentContext();
+		if (!context || !project || !projectId || context.binding.workspaceId !== projectId) return;
+		const connection = connectAppWriter({
+			project, projectId, actor: context.identity.actorId, user, secrets, remoteHead: projection?.remoteHead,
+			active: () => runtime.getCurrentContext() === context && !contextAbort.current.signal.aborted,
+			busy: () => appBusy.current || accepting.current,
+		});
+		appWriter.current = connection;
+		setInApp(Boolean(connection));
+		return () => { connection?.dispose(); appWriter.current = undefined; };
+	}, [runtime, project, projectId, user, secrets, projection?.remoteHead]);
 	const releaseActivity = useRef<(() => void) | undefined>(undefined);
 	const release = () => { releaseActivity.current?.(); releaseActivity.current = undefined; };
 	// The keyed controls own one project's state and cancel its work on exit.
@@ -57,6 +75,7 @@ function RinspacePublishControls({ projectId, runtime }: Props) {
 		return () => { contextAbort.current.abort(); releaseActivity.current?.(); releaseActivity.current = undefined; };
 	}, []);
 	useEffect(() => runtime.onContextInvalidated(() => {
+		appWriter.current?.invalid();
 		contextAbort.current.abort(); contextAbort.current = new AbortController();
 		release();
 		setOpen(false); setProjection(null); setPending(null); setUnconfirmed(null); setChecking(false); setBusy(false); setNotice(''); setPhase(''); preparedSession.current = null; acceptedForm.current = null; accepting.current = false; setSynchronizing(false); setEpoch(value => value + 1);
@@ -75,7 +94,7 @@ function RinspacePublishControls({ projectId, runtime }: Props) {
 				credentials: 'include', cache: 'no-store', signal: controller.signal,
 			});
 			if (!response.ok) return;
-			const value = await response.json() as { project: ProjectWire; ref: string };
+			const value = await response.json() as { project: ProjectWire; ref: string; remoteHead?: string };
 			const item = catalogProject(value.project);
 			if (item?.management && item.id === context.binding.repositoryId && value.ref === ref && !controller.signal.aborted) {
 				// An accepted save can precede Main's metadata projection. Keep the
@@ -87,7 +106,7 @@ function RinspacePublishControls({ projectId, runtime }: Props) {
 					tagIds: saved.management.tags.map(tag => tag.id),
 				})) return;
 				acceptedForm.current = null;
-				setProjection({ project: item, projectId, epoch, context });
+				setProjection({ project: item, projectId, epoch, context, remoteHead: value.remoteHead });
 			}
 		})().catch(() => { /* Missing management never elevates repository ACL. */ });
 		return () => controller.abort();
@@ -179,6 +198,11 @@ function RinspacePublishControls({ projectId, runtime }: Props) {
 		// A synchronous draft/metadata save has nothing to poll. Retaining that
 		// receipt here hides the form forever, including after reopening the modal.
 		setPending(result.publicationPending ? result : null);
+		if (appWriter.current && !result.publicationPending && result.pendingCommit && result.publicationStatus === 'published') {
+			void publicationIsActive(project!, result.pendingCommit, 'published', signal)
+				.then(active => { if (active && !signal.aborted && context === runtime.getCurrentContext()) appWriter.current?.published(); })
+				.catch(() => { /* A missing receipt must never announce a published edition. */ });
+		}
 		setPollUnavailable(false);
 		setPhase('');
 		setNotice(result.publicationPending ? t('Publication is being processed.') :
@@ -270,6 +294,7 @@ function RinspacePublishControls({ projectId, runtime }: Props) {
 				if (verifyActivation) {
 					if (await publicationIsActive(project, pending.pendingCommit!, pending.publicationStatus || 'published', controller.signal)) {
 						if (!controller.signal.aborted) {
+							if (pending.publicationStatus !== 'draft') appWriter.current?.published();
 							setNotice(pending.publicationStatus === 'draft' ? t('Draft saved') : t('Published'));
 							setEpoch(value => value + 1);
 							setPending(null); return;
@@ -289,6 +314,7 @@ function RinspacePublishControls({ projectId, runtime }: Props) {
 	}, [pending, project, runtime, pollVersion]);
 	if (!project?.management) return null;
 	return <>
+		{inApp && projectId && <RinspaceWritingFocus projectId={projectId} />}
 		{projectId && runtime.getCurrentContext()?.identity.actorId && <RinspaceLegacyDraftRecovery key={`${projectId}:${runtime.getCurrentContext()!.identity.actorId}`}
 			actorId={runtime.getCurrentContext()!.identity.actorId} projectId={projectId} project={project} />}
 		<button type='button' className='button primary editor-tab-action' aria-haspopup='dialog' aria-expanded={open}
