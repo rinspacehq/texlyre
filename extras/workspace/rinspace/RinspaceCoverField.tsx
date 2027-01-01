@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type React from 'react';
 import { useEffect, useRef, useState } from 'react';
+import { CloseIcon, UploadIcon } from '@/components/common/Icons';
 import { t } from '@/i18n';
 import RinspaceCoverCrop from './RinspaceCoverCrop';
 import { MAX_COVER_INPUT_BYTES } from './RinspaceCoverCropGeometry';
@@ -16,6 +17,7 @@ interface Props {
 	value: string;
 	onChange(value: string): void;
 	onBusyChange?(busy: boolean): void;
+	onCroppingChange?(cropping: boolean): void;
 }
 const accepted = ['image/png', 'image/jpeg', 'image/webp'];
 
@@ -26,8 +28,10 @@ const RinspaceCoverField: React.FC<Props> = ({
 	value,
 	onChange,
 	onBusyChange,
+	onCroppingChange,
 }) => {
 	const inputRef = useRef<HTMLInputElement>(null);
+	const field = useRef<HTMLDivElement>(null);
 	const objectURL = useRef('');
 	const [pending, setPending] = useState('');
 	const [dragging, setDragging] = useState(false);
@@ -39,8 +43,15 @@ const RinspaceCoverField: React.FC<Props> = ({
 		},
 		[],
 	);
+	useEffect(() => {
+		if (pending && onCroppingChange) {
+			field.current
+				?.querySelector<HTMLButtonElement>('.rinspace-cover-crop-preview')
+				?.focus({ preventScroll: true });
+		}
+	}, [pending, onCroppingChange]);
 	const choose = (file?: File) => {
-		if (!file) return;
+		if (!file || busy || disabled) return;
 		if (
 			!accepted.includes(file.type) ||
 			file.size === 0 ||
@@ -52,12 +63,20 @@ const RinspaceCoverField: React.FC<Props> = ({
 		if (objectURL.current) URL.revokeObjectURL(objectURL.current);
 		objectURL.current = URL.createObjectURL(file);
 		setPending(objectURL.current);
+		onCroppingChange?.(true);
 		setError('');
 	};
 	const closePending = () => {
 		if (objectURL.current) URL.revokeObjectURL(objectURL.current);
 		objectURL.current = '';
 		setPending('');
+		onCroppingChange?.(false);
+		if (onCroppingChange)
+			requestAnimationFrame(() =>
+				field.current
+					?.querySelector<HTMLButtonElement>('.rinspace-cover-dropzone')
+					?.focus({ preventScroll: true }),
+			);
 	};
 	const setWorking = (next: boolean) => {
 		setBusy(next);
@@ -65,7 +84,14 @@ const RinspaceCoverField: React.FC<Props> = ({
 	};
 	return (
 		<div
-			className='ui-stack'
+			ref={field}
+			className='ui-stack rinspace-cover-field'
+			onKeyDown={(event) => {
+				if (pending && onCroppingChange && event.key === 'Escape') {
+					event.stopPropagation();
+					if (!busy) closePending();
+				}
+			}}
 			data-gap='sm'
 			onPaste={(event) => {
 				const file = [...event.clipboardData.files].find((entry) =>
@@ -81,6 +107,8 @@ const RinspaceCoverField: React.FC<Props> = ({
 				<button
 					type='button'
 					className='rinspace-cover-dropzone'
+					aria-label={value ? t('Replace cover image') : t('Add a cover image')}
+					data-preview={Boolean(value && onCroppingChange)}
 					data-dragging={dragging ? 'true' : 'false'}
 					disabled={disabled || busy}
 					onClick={() => inputRef.current?.click()}
@@ -96,7 +124,11 @@ const RinspaceCoverField: React.FC<Props> = ({
 						choose(event.dataTransfer.files[0]);
 					}}
 				>
+					{value && onCroppingChange && (
+						<img src={value} alt={t('Current project cover')} />
+					)}
 					<strong>
+						{onCroppingChange && <UploadIcon />}
 						{value ? t('Replace cover image') : t('Add a cover image')}
 					</strong>
 				</button>
@@ -104,6 +136,7 @@ const RinspaceCoverField: React.FC<Props> = ({
 			<input
 				ref={inputRef}
 				className='rinspace-cover-file-input'
+				disabled={disabled || busy}
 				type='file'
 				tabIndex={-1}
 				aria-label={t('Cover image')}
@@ -113,7 +146,19 @@ const RinspaceCoverField: React.FC<Props> = ({
 					event.target.value = '';
 				}}
 			/>
-			{value && !pending && (
+			{value && !pending && onCroppingChange && (
+				<button
+					type='button'
+					className='publication-cover-remove'
+					aria-label={t('Remove cover')}
+					title={t('Remove cover')}
+					disabled={disabled || busy}
+					onClick={() => onChange('')}
+				>
+					<CloseIcon />
+				</button>
+			)}
+			{value && !pending && !onCroppingChange && (
 				<div className='rinspace-cover-current'>
 					<img src={value} alt={t('Current project cover')} />
 					<div className='ui-toolbar' data-justify='between'>

@@ -1,15 +1,24 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import WorkspaceProjectList from '@/components/project/WorkspaceProjectList';
 import RinspaceProjectEdit from '@extras/workspace/rinspace/RinspaceProjectEdit';
 import { loadRinspaceSession } from '@extras/workspace/rinspace/RinspaceSession';
-import { searchBindableTags, updateProject } from '@extras/workspace/rinspace/RinspaceProjectCreation';
+import {
+	createTag, projectCreationCapability, retryTagOperation, RinspaceRequestError,
+	searchBindableTags, tagCandidates, tagOperation, type TagCreationOperation, updateProject,
+} from '@extras/workspace/rinspace/RinspaceProjectCreation';
 import type { WorkspaceCatalogProject } from '@/workspace/contracts';
 
 jest.mock('@extras/workspace/rinspace/RinspaceSession', () => ({ loadRinspaceSession: jest.fn() }));
 jest.mock('@extras/workspace/rinspace/RinspaceProjectCreation', () => ({
 	searchBindableTags: jest.fn(async () => []),
+	projectCreationCapability: jest.fn(),
+	tagCandidates: jest.fn(async () => []),
+	createTag: jest.fn(async () => ({ operationId: 'op', state: 'pending', tagId: 999 })),
+	tagOperation: jest.fn(async () => ({ operationId: 'op', state: 'active', tagId: 17 })),
+	retryTagOperation: jest.fn(async () => ({ operationId: 'op', state: 'pending' })),
+	RinspaceRequestError: jest.requireActual('@extras/workspace/rinspace/RinspaceProjectCreation').RinspaceRequestError,
 	updateProject: jest.fn(async () => ({ repositoryId: '41' })),
 }));
 jest.mock('@extras/workspace/rinspace/RinspaceCoverField', () => ({
@@ -29,7 +38,13 @@ const project: WorkspaceCatalogProject = {
 	},
 };
 
+const capability = {
+	schemaVersion: 'rinspace-editor-project-creation/v1', enabled: true, kinds: ['article'], sourceFormats: ['latex'],
+	maxTags: 6, defaultVisibility: 'private', tagCreationEnabled: true,
+} satisfies Awaited<ReturnType<typeof projectCreationCapability>>;
+
 beforeEach(() => {
+	jest.mocked(projectCreationCapability).mockResolvedValue(capability);
 	session.mockResolvedValue({ status: 'authenticated', csrfToken: 'proof', user: { id: 'alice', sessionEpoch: 1, identityVersion: 1 }, currentSession: { sid: 'sid', version: 1 } });
 	jest.clearAllMocks();
 });
@@ -72,8 +87,8 @@ it('keeps type and format fixed while saving editable metadata', async () => {
 	await waitFor(() => expect(session).toHaveBeenCalled());
 	expect(screen.getByText((_content, element) => element?.textContent === 'Article · LaTeX')).toBeInTheDocument();
 	fireEvent.change(screen.getByLabelText('Project Name'), { target: { value: 'Renamed article' } });
-	fireEvent.change(screen.getByLabelText('Source visibility'), { target: { value: 'open' } });
-	fireEvent.change(screen.getByLabelText('Publication status'), { target: { value: 'published' } });
+	fireEvent.click(screen.getByRole('radio', { name: 'Public' }));
+	fireEvent.click(screen.getByRole('radio', { name: 'Published' }));
 	fireEvent.click(screen.getByRole('button', { name: 'Fixture cover' }));
 	fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
 	await waitFor(() => expect(update).toHaveBeenCalledWith('41', expect.objectContaining({
@@ -85,12 +100,12 @@ it('keeps type and format fixed while saving editable metadata', async () => {
 it('shows the repository number as a hint and requires a real title for publication', async () => {
 	const untitled = { ...project, name: '9', management: { ...project.management!, untitled: true, tags: [] } };
 	render(<RinspaceProjectEdit project={untitled} publishSource onClose={() => {}} onSaved={jest.fn()} />);
-	const name = screen.getByLabelText('Project Name');
+	const name = screen.getByLabelText('Title');
 	expect(name).toHaveAttribute('placeholder', '9');
 	expect(name).toHaveValue('');
 	const draft = screen.getByRole('button', { name: 'Save Draft' });
 	await waitFor(() => expect(draft).toBeEnabled());
-	fireEvent.change(screen.getByLabelText('Publication status'), { target: { value: 'published' } });
+	fireEvent.click(screen.getByRole('radio', { name: 'Published' }));
 	const publish = screen.getByRole('button', { name: 'Publish' });
 	expect(publish).toBeDisabled();
 	fireEvent.change(name, { target: { value: '第一篇文章' } });
@@ -109,9 +124,131 @@ it('publishes only the chosen canonical tag IDs after changing the existing sele
 	fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Geometry' } });
 	fireEvent.click(await screen.findByRole('button', { name: /Geometry.*Add/ }));
 	expect(searchBindableTags).toHaveBeenCalledWith('Geometry', expect.any(AbortSignal), 'alice');
-	fireEvent.change(screen.getByLabelText('Publication status'), { target: { value: 'published' } });
+	fireEvent.click(screen.getByRole('radio', { name: 'Published' }));
 	fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
 	await waitFor(() => expect(update).toHaveBeenCalledWith('41', expect.objectContaining({
 		publicationStatus: 'published', tagIds: [id],
 	}), expect.any(AbortSignal), 'alice'));
+});
+
+const button = (name: string) => screen.getByRole('button', { name });
+const fill = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+async function beginTag() {
+	render(<RinspaceProjectEdit project={project} publishSource onClose={jest.fn()} onSaved={jest.fn()} />);
+	fill('Title', 'Edited manuscript');
+	fireEvent.click(button('Fixture cover'));
+	fireEvent.click(screen.getByRole('radio', { name: 'Public' }));
+	fireEvent.click(screen.getByRole('radio', { name: 'Published' }));
+	fill('Tags', 'New math');
+	fireEvent.click(await screen.findByRole('button', { name: 'Create “New math”' }));
+	expect(screen.queryByRole('button', { name: 'Publish' })).toBeNull();
+	expect(button('Create and add')).toBeDisabled();
+	fill('Usage scope', '  Proofs and questions  ');
+}
+
+it('creates a tag with an existing parent, waits for activation and restores the edited publication', async () => {
+	let resolve!: (op: TagCreationOperation) => void;
+	jest.mocked(tagOperation).mockImplementationOnce(() => new Promise(done => { resolve = done; }));
+	await beginTag();
+	expect(projectCreationCapability).toHaveBeenCalledWith(expect.any(AbortSignal), 'alice');
+	await waitFor(() => expect(tagCandidates).toHaveBeenCalledWith('New math', expect.any(AbortSignal), 'alice'));
+	jest.mocked(searchBindableTags).mockResolvedValueOnce([
+		{ id: '22', displayName: 'Mathematics', usageScope: 'Math topics', parentTagIds: [] },
+	]);
+	fill('Parent tags (optional)', 'Math');
+	const parent = await screen.findByRole('button', { name: /Mathematics.*Add/ });
+	expect(screen.queryByRole('button', { name: 'Create “Math”' })).toBeNull();
+	fireEvent.click(parent);
+	const create = button('Create and add');
+	fireEvent.click(create);
+	fireEvent.click(create);
+	await screen.findByText('Tag creation is pending. It will be added when active.');
+	expect(createTag).toHaveBeenCalledTimes(1);
+	expect(createTag).toHaveBeenCalledWith({
+		displayName: 'New math', usageScope: 'Proofs and questions', parentTagIds: [22],
+		idempotencyKey: expect.stringMatching(/^editor-tag-/),
+	}, expect.any(AbortSignal), 'alice');
+	expect(update).not.toHaveBeenCalled();
+	expect(tagOperation).toHaveBeenCalledWith('op', expect.any(AbortSignal), 'alice');
+	await act(async () => resolve({ operationId: 'op', state: 'active', tagId: 17 }));
+	expect(button('Remove New math')).toBeVisible();
+	fireEvent.click(button('Publish'));
+	await waitFor(() => expect(update).toHaveBeenCalledWith('41', expect.objectContaining({
+		title: 'Edited manuscript', coverRef: '/cover/new.jpg', sourceVisibility: 'open',
+		publicationStatus: 'published', tagIds: ['7', '17'],
+	}), expect.any(AbortSignal), 'alice'));
+});
+
+it('keeps selections on cancellation, blocks unavailable creation and never binds free text', async () => {
+	jest.mocked(projectCreationCapability).mockResolvedValue({ ...capability, tagCreationEnabled: false });
+	await beginTag();
+	await screen.findByText('Tag creation unavailable');
+	expect(tagCandidates).not.toHaveBeenCalled();
+	fireEvent.click(button('Back to tags'));
+	expect(screen.getByLabelText('Title')).toHaveValue('Edited manuscript');
+	expect(screen.getByLabelText('Tags')).toHaveValue('New math');
+	fireEvent.click(button('Publish'));
+	await waitFor(() => expect(update).toHaveBeenCalledWith('41', expect.objectContaining({ tagIds: ['7'] }), expect.anything(), 'alice'));
+	expect(createTag).not.toHaveBeenCalled();
+});
+
+it('rechecks a concurrent name conflict and selects only the verified existing tag', async () => {
+	jest.mocked(createTag).mockRejectedValueOnce(new RinspaceRequestError(409, 'tag_name_context_conflict', 'duplicate'));
+	jest.mocked(tagCandidates).mockResolvedValueOnce([]).mockResolvedValueOnce([
+		{ id: 27, displayName: 'New math', usageScope: 'Existing scope', parentTagIds: [] },
+	]);
+	await beginTag();
+	await waitFor(() => expect(button('Create and add')).toBeEnabled());
+	fireEvent.click(button('Create and add'));
+	const match = await screen.findByRole('button', { name: /New math.*Existing scope.*Add/ });
+	expect(button('Create and add')).toBeDisabled();
+	jest.mocked(searchBindableTags).mockResolvedValueOnce([
+		{ id: '27', displayName: 'New math', usageScope: 'Existing scope', parentTagIds: [] },
+	]);
+	fireEvent.click(match);
+	await screen.findByRole('button', { name: 'Remove New math' });
+	expect(createTag).toHaveBeenCalledTimes(1);
+	expect(tagOperation).not.toHaveBeenCalled();
+	fireEvent.click(button('Publish'));
+	await waitFor(() => expect(update).toHaveBeenCalledWith('41', expect.objectContaining({ tagIds: ['7', '27'] }), expect.anything(), 'alice'));
+});
+
+it('reuses the original request key on network failure and retries accepted operations by ID', async () => {
+	jest.mocked(createTag).mockRejectedValueOnce(new Error('response lost'));
+	jest.mocked(tagOperation).mockResolvedValueOnce({ operationId: 'op', state: 'failed', retryable: true });
+	await beginTag();
+	await waitFor(() => expect(button('Create and add')).toBeEnabled());
+	fireEvent.click(button('Create and add'));
+	await screen.findByText('Tag creation unavailable');
+	fireEvent.click(button('Create and add'));
+	fireEvent.click(await screen.findByRole('button', { name: 'Retry Tag creation' }));
+	await screen.findByRole('button', { name: 'Remove New math' });
+	const calls = jest.mocked(createTag).mock.calls;
+	expect(calls).toHaveLength(2);
+	expect(calls[0][0].idempotencyKey).toBe(calls[1][0].idempotencyKey);
+	expect(retryTagOperation).toHaveBeenCalledWith('op', expect.any(AbortSignal), 'alice');
+	expect(update).not.toHaveBeenCalled();
+});
+
+it('ignores a late activation after leaving the tag form', async () => {
+	let resolve!: (op: TagCreationOperation) => void;
+	jest.mocked(tagOperation).mockImplementationOnce(() => new Promise(done => { resolve = done; }));
+	await beginTag();
+	await waitFor(() => expect(button('Create and add')).toBeEnabled());
+	fireEvent.click(button('Create and add'));
+	await waitFor(() => expect(tagOperation).toHaveBeenCalled());
+	fireEvent.click(button('Back to tags'));
+	await act(async () => resolve({ operationId: 'op', state: 'active', tagId: 17 }));
+	expect(screen.queryByRole('button', { name: 'Remove New math' })).toBeNull();
+	expect(button('Remove Algebra')).toBeVisible();
+});
+
+it('preserves scope when the candidate check fails and will not create until it succeeds', async () => {
+	jest.mocked(tagCandidates).mockRejectedValueOnce(new Error('unavailable'));
+	await beginTag();
+	fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+	await waitFor(() => expect(button('Create and add')).toBeEnabled());
+	expect(screen.getByLabelText('Usage scope')).toHaveValue('  Proofs and questions  ');
+	expect(createTag).not.toHaveBeenCalled();
+	expect(tagCandidates).toHaveBeenCalledTimes(2);
 });

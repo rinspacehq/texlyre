@@ -1,4 +1,11 @@
 {
+  "Synopsis": "简介",
+  "Create “{tag}”": "创建「{{tag}}」",
+  "Parent tags (optional)": "父标签（选填）",
+  "Which topics belong under this tag?": "适用于哪些内容？",
+  "Back to tags": "返回",
+  "Create and add": "创建并添加",
+  "Rinspace account changed. Reopen project management for the current account.": "芥子环账号已切换，请重新打开项目管理。",
   "Gitea accepted commit {hash}. Publication is processed separately.": "提交 {{hash}} 已推送到 Gitea。发布进度请在发布面板查看。",
   "PDF compiler temporarily unavailable. Your manuscript is saved. Try publishing again later.": "PDF 编译服务暂时不可用，原稿已保存。请稍后重新发布。",
   "You can close this panel; publication will continue.": "可以关闭此面板，发布会在后台继续。",

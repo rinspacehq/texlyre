@@ -15,6 +15,7 @@ import { catalogProject, type ProjectWire } from './RinspaceProjectCatalog';
 import { loadRinspaceSession, type RinspaceNativeSession } from './RinspaceSession';
 import { isTemplateBookTitleChange, publicationRead, publicationIsActive, publicationMatchesIntent, publishManagedProject, PublicationUnconfirmedError, type PublicationProgress } from './RinspacePublication';
 import RinspaceProjectEdit from './RinspaceProjectEdit';
+import RinspacePublicationMeta from './RinspacePublicationMeta';
 import type { ProjectManagementResult } from './RinspaceProjectCreation';
 import type { ProjectManagementIntent } from './RinspaceProjectCreation';
 import { rinspaceAuthoringActivity } from './RinspaceAuthoringActivity';
@@ -300,7 +301,8 @@ function RinspacePublishControls({ projectId, runtime }: Props) {
 			</svg>
 			{t('Publish')}
 		</button>
-		<Modal isOpen={open} onClose={() => { if (!busy || pending || synchronizing || phase === t('Checking publication...')) setOpen(false); }} title={t('Publish')} size='large' closeOnClickOutside={false}>
+		<Modal isOpen={open} onClose={() => { if (!busy || pending || synchronizing || phase === t('Checking publication...')) setOpen(false); }} title={t('Publish')} size='large' closeOnClickOutside={false}
+			headerActions={<RinspacePublicationMeta project={project} />}>
 			{notice && <p className='ui-message' role='status'>{notice}</p>}
 			{(pending || phase === t('Checking publication...')) && <p className='ui-meta'>{t('You can close this panel; publication will continue.')}</p>}
 			{pending && pollUnavailable && <button type='button' className='button secondary' onClick={() => setPollVersion(value => value + 1)}>{t('Check publication status')}</button>}
