@@ -1,5 +1,7 @@
 // extras/viewers/milkdown/MilkdownViewer.tsx
 import type React from 'react';
+import { createPortal } from 'react-dom';
+import { mobileEditorSlot } from '../../themes/shared/mobileEditorSlot';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { editorViewCtx, parserCtx, serializerCtx, type Editor } from '@milkdown/kit/core';
 import { appLaunch } from '../../workspace/rinspace/RinspaceAppEntry';
@@ -18,6 +20,8 @@ import {
 	CopyIcon,
 	ToolbarShowIcon,
 	EditingViewIcon,
+	EditFileIcon,
+	ToolbarCodeInlineIcon,
 } from '@/components/common/Icons';
 import {
 	PluginControlGroup,
@@ -94,8 +98,13 @@ const MilkdownDocumentViewer: React.FC<ViewerProps> = ({
 	);
 	const draftKeyRef = useRef<string | null>(null);
 
+	const host = pluginRegistry.getWorkspaceExtensions().host?.getCurrentContext?.();
+	const appDocument = host?.mode === 'managed' && host.binding.workspaceId === projectId &&
+		window === window.top && 'ReactNativeWebView' in window &&
+		Boolean(appLaunch(window.location, host.binding.repositoryFullName || ''));
 	const [markdown, setMarkdown] = useState('');
 	const [viewMode, setViewMode] = useState<'visual' | 'text'>(() => {
+		if (appDocument) return 'visual';
 		const saved = getProperty('milkdown-default-view', { scope: 'global' });
 		return saved === 'text' ? 'text' : 'visual';
 	});
@@ -109,7 +118,6 @@ const MilkdownDocumentViewer: React.FC<ViewerProps> = ({
 	const [roleScope, setRoleScope] = useState<{
 		identity: typeof identity; bookCatalog: boolean; titledDocument: boolean;
 	} | null>(null);
-	const host = pluginRegistry.getWorkspaceExtensions().host?.getCurrentContext?.();
 	const managedNonBook = host?.mode === 'managed' && host.binding.workspaceId === projectId &&
 		!host.binding.repositoryFullName?.startsWith('b/');
 	const filePath = (fileInfo.filePath || `/${fileName}`).replace(/^\//, '');
@@ -297,7 +305,7 @@ const MilkdownDocumentViewer: React.FC<ViewerProps> = ({
 		if (identity) editorDraftService.recordText(identity, md);
 		setMarkdown(md);
 		markdownRef.current = md;
-	}, [identity]);
+	}, [identity, setMarkdown]);
 
 	const getCurrentContent = useCallback(() => {
 		if (viewMode === 'text') {
@@ -324,9 +332,14 @@ const MilkdownDocumentViewer: React.FC<ViewerProps> = ({
 		}
 
 		setViewMode(next);
-		setProperty('milkdown-default-view', next, {
+		if (!appDocument) setProperty('milkdown-default-view', next, {
 			scope: 'global',
 		});
+	};
+
+	const openMobileView = (next: 'visual' | 'text') => {
+		switchView(next);
+		document.dispatchEvent(new CustomEvent('texlyre-mobile-view-request', { detail: { view: 'editor' } }));
 	};
 
 	const toggleToolbar = () => {
@@ -369,7 +382,7 @@ const MilkdownDocumentViewer: React.FC<ViewerProps> = ({
 		} finally {
 			setIsSaving(false);
 		}
-	}, [identity, viewMode, getCurrentContent, persistContent]);
+	}, [identity, viewMode, getCurrentContent, persistContent, setIsSaving, setError]);
 
 	const handleExport = () => {
 		const url = URL.createObjectURL(
@@ -509,6 +522,16 @@ const MilkdownDocumentViewer: React.FC<ViewerProps> = ({
 
 	return (
 		<div className='ui-viewer' data-surface='secondary'>
+			{appDocument && roleReady && !isLoadingContent && createPortal(<>
+				<button type="button" className="mobile-nav-button rin-markdown-view" aria-pressed={viewMode === 'visual'}
+					onClick={() => openMobileView('visual')}>
+					<EditFileIcon /><span>{t('Edit')}</span>
+				</button>
+				<button type="button" className="mobile-nav-button rin-markdown-view" aria-pressed={viewMode === 'text'}
+					onClick={() => openMobileView('text')}>
+					<ToolbarCodeInlineIcon /><span>{t('Source Code')}</span>
+				</button>
+			</>, mobileEditorSlot())}
 			<PluginHeader
 				fileName={fileInfo.fileName}
 				filePath={fileInfo.filePath}
@@ -534,6 +557,7 @@ const MilkdownDocumentViewer: React.FC<ViewerProps> = ({
 				) : viewMode === 'visual' ? (
 					<div className='milkdown-visual-pane'>
 						<MilkdownEditor
+							appDocument={appDocument}
 							key={`visual-${fileId ?? fileName}-${highlightTheme}`}
 							markdown={markdown}
 							onReady={handleMilkdownReady}

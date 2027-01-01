@@ -32,6 +32,7 @@ interface Props {
 		signal: AbortSignal,
 	): Promise<Partial<ProjectManagementIntent>>;
 	publishSource?: boolean;
+	appWriter?: boolean;
 	onBusyChange?(busy: boolean): void;
 	busyLabel?: string;
 	disabled?: boolean;
@@ -47,6 +48,7 @@ const RinspaceProjectEdit: React.FC<Props> = ({
 	onSaved,
 	beforeSave,
 	publishSource,
+	appWriter,
 	onBusyChange,
 	busyLabel,
 	disabled = false,
@@ -95,13 +97,11 @@ const RinspaceProjectEdit: React.FC<Props> = ({
 	const group = useId();
 	const saving = useRef(false);
 	const blocked = busy || disabled;
-	const canSave = Boolean(
-		actorId &&
-			!blocked &&
-			!creatingTag &&
-			!cropping &&
-			(publicationStatus === 'draft' || title.trim()),
-	);
+	// Drafts have two explicit actions in the app. Keep unpublishing behind
+	// the existing status choice for works that are already public.
+	const draftActions = appWriter && publishSource && management?.publicationStatus === 'draft';
+	const canSave = (status: ProjectManagementIntent['publicationStatus']) =>
+		Boolean(actorId && !blocked && !creatingTag && !cropping && (status === 'draft' || title.trim()));
 	useEffect(() => {
 		onBusyChange?.(busy);
 	}, [busy, onBusyChange]);
@@ -143,8 +143,8 @@ const RinspaceProjectEdit: React.FC<Props> = ({
 		);
 	}
 
-	const save = async () => {
-		if (!canSave || saving.current) return;
+	const save = async (status: ProjectManagementIntent['publicationStatus']) => {
+		if (!canSave(status) || saving.current) return;
 		saving.current = true;
 		setBusy(true);
 		setError('');
@@ -155,7 +155,7 @@ const RinspaceProjectEdit: React.FC<Props> = ({
 				excerpt: excerpt.trim(),
 				coverRef,
 				sourceVisibility: visibility,
-				publicationStatus,
+				publicationStatus: status,
 				tagIds: selectedTags.map((tag) => tag.id),
 			};
 			const source = await beforeSave?.(input, controller.signal);
@@ -194,7 +194,7 @@ const RinspaceProjectEdit: React.FC<Props> = ({
 	};
 
 	return (
-		<div className='rinspace-publication' data-kind={kind}>
+		<div className='rinspace-publication' data-kind={kind} data-draft-actions={draftActions || undefined}>
 			<div className='publication-details'>
 				{!publishSource && <RinspacePublicationMeta project={project} />}
 				<div className='publication-summary' data-cropping={cropping}>
@@ -268,7 +268,7 @@ const RinspaceProjectEdit: React.FC<Props> = ({
 							))}
 						</div>
 					</fieldset>
-					<fieldset disabled={blocked}>
+					{!draftActions && <fieldset disabled={blocked}>
 						<legend>{t('Publication status')}</legend>
 						<div>
 							{(['draft', 'published'] as const).map((choice) => (
@@ -286,7 +286,7 @@ const RinspaceProjectEdit: React.FC<Props> = ({
 								</label>
 							))}
 						</div>
-					</fieldset>
+					</fieldset>}
 				</div>
 			</div>
 			<div className='publication-footer'>
@@ -296,24 +296,26 @@ const RinspaceProjectEdit: React.FC<Props> = ({
 					</p>
 				)}
 				<div className='publication-actions'>
-					<button
-						type='button'
-						className='button secondary'
-						disabled={blocked}
-						onClick={onClose}
-					>
-						{t('Cancel')}
-					</button>
+					{draftActions ? (
+						<button type='button' className='button secondary'
+							disabled={!canSave('draft')} onClick={() => void save('draft')}>
+							{t('Save Draft')}
+						</button>
+					) : (
+						<button type='button' className='button secondary' disabled={blocked} onClick={onClose}>
+							{t('Cancel')}
+						</button>
+					)}
 					<button
 						type='button'
 						className='button primary'
-						disabled={!canSave}
-						onClick={() => void save()}
+						disabled={!canSave(draftActions ? 'published' : publicationStatus)}
+						onClick={() => void save(draftActions ? 'published' : publicationStatus)}
 					>
 						{blocked
 							? busyLabel || t('Saving...')
 							: publishSource
-								? publicationStatus === 'published'
+								? draftActions || publicationStatus === 'published'
 									? t('Publish')
 									: t('Save Draft')
 								: t('Save changes')}

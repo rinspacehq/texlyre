@@ -21,11 +21,12 @@ import {
 	applyDesktopViewport,
 	applyMobileViewport,
 } from '@/utils/viewportUtils';
+import { mobileEditorSlot } from '../shared/mobileEditorSlot';
 import { isThemeColorId, themes } from '../shared/colors';
 import './styles/index.css';
 
-const renderIcon = (IconComponent: React.FC<any>, props = {}) => {
-	return renderToStaticMarkup(createElement(IconComponent, props));
+const renderIcon = (IconComponent: React.FC) => {
+	return renderToStaticMarkup(createElement(IconComponent));
 };
 
 const createTeXlyreMobileTheme = (): ThemePlugin => {
@@ -277,6 +278,7 @@ const createTeXlyreMobileTheme = (): ThemePlugin => {
             <span>${t('Chat')}</span>
         </button>
     `;
+			nav.querySelector('[data-view="output"]')?.before(mobileEditorSlot());
 		}
 
 		document.body.appendChild(nav);

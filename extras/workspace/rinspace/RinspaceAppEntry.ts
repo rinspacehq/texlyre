@@ -1,4 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+// A phone in landscape is wider than the site's tablet breakpoint, but
+// still needs the same compact tools above its keyboard.
+export const appWriterMedia = '(max-width: 759px), (max-width: 1024px) and (max-height: 520px)';
+
 // The workspace id already includes both the account profile and the Git ref.
 const key = (workspace: string) => 'rinspace:app:last-file:' + workspace;
 const source = (path?: string): path is string => Boolean(path && path.length <= 2048 &&

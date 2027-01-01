@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useEffect, useState } from 'react';
 import { t } from '@/i18n';
+import { appWriterMedia } from '../../workspace/rinspace/RinspaceAppEntry';
 import { useEditorTabs } from '@/hooks/useEditorTabs';
 import Modal from '@/components/common/Modal';
 import { PlusIcon, EditIcon, TrashIcon, ChevronUpIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon } from '@/components/common/Icons';
@@ -10,7 +11,7 @@ import { addMarkdownChapter, changeMarkdownBook, markdownChapterTitle, markdownF
 import { indentMarkdownChapter, moveMarkdownChapter } from './MarkdownBookCatalog';
 
 const compact = () => document.documentElement.dataset.appWriter === 'true' &&
-	Boolean(window.matchMedia?.('(max-width: 759px)').matches);
+	Boolean(window.matchMedia?.(appWriterMedia).matches);
 
 export default function MarkdownBookPanel({ projectId }: { projectId: string }) {
 	const { tabs, closeTab } = useEditorTabs();

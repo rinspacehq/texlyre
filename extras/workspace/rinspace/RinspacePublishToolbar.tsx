@@ -314,7 +314,9 @@ function RinspacePublishControls({ projectId, runtime }: Props) {
 	}, [pending, project, runtime, pollVersion]);
 	if (!project?.management) return null;
 	return <>
-		{inApp && projectId && <RinspaceWritingFocus projectId={projectId} />}
+		{inApp && projectId && <RinspaceWritingFocus projectId={projectId}
+			markdown={project.management.sourceFormat === 'markdown'} book={project.contentType === 'book'}
+			title={project.management.untitled ? undefined : project.name} />}
 		{projectId && runtime.getCurrentContext()?.identity.actorId && <RinspaceLegacyDraftRecovery key={`${projectId}:${runtime.getCurrentContext()!.identity.actorId}`}
 			actorId={runtime.getCurrentContext()!.identity.actorId} projectId={projectId} project={project} />}
 		<button type='button' className='button primary editor-tab-action' aria-haspopup='dialog' aria-expanded={open}
@@ -333,7 +335,7 @@ function RinspacePublishControls({ projectId, runtime }: Props) {
 			{(pending || phase === t('Checking publication...')) && <p className='ui-meta'>{t('You can close this panel; publication will continue.')}</p>}
 			{pending && pollUnavailable && <button type='button' className='button secondary' onClick={() => setPollVersion(value => value + 1)}>{t('Check publication status')}</button>}
 			{unconfirmed && <div className='ui-stack'><p>{unconfirmed.title}</p><button type='button' className='button secondary' disabled={checking} onClick={() => void checkResult()}>{t('Check publication status')}</button></div>}
-			{!pending && !unconfirmed && <RinspaceProjectEdit project={project} onClose={() => setOpen(false)}
+			{!pending && !unconfirmed && <RinspaceProjectEdit project={project} appWriter={inApp} onClose={() => setOpen(false)}
 				onSaved={accept} beforeSave={prepareSource} saveProject={savePublication} disabled={synchronizing} busyLabel={synchronizing ? t('Updating local copy...') : phase} publishSource onBusyChange={value => { if (!value && accepting.current) return; setBusy(value); if (!value) { release(); setPhase(''); } }} />}
 		</Modal>
 	</>;

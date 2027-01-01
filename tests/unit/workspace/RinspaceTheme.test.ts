@@ -57,3 +57,30 @@ test('a narrow managed viewport requests mobile layout and restores the desktop 
 		Object.defineProperty(window, 'innerWidth', { configurable: true, value: initial });
 	}
 });
+
+test('a short landscape viewport keeps mobile controls only for a validated app launch', () => {
+	const initial = window.location.href;
+	const width = window.innerWidth;
+	const previous = Object.getOwnPropertyDescriptor(window, 'matchMedia');
+	const launch = '?mode=managed&owner=b&repository=42&ref=main&appWriter=aaaaaaaa-1234-4abc-8abc-ffffffffffff';
+	const media = { matches: true };
+	try {
+		Object.defineProperty(window, 'innerWidth', { configurable: true, value: 844 });
+		Object.defineProperty(window, 'matchMedia', { configurable: true, value: () => media });
+		window.history.replaceState(null, '', launch);
+		expect(rinspaceTheme.getResponsiveThemeId?.()).toBeUndefined();
+		Reflect.set(window, 'ReactNativeWebView', {});
+		expect(rinspaceTheme.getResponsiveThemeId?.()).toBe('texlyre-mobile-theme');
+		window.history.replaceState(null, '', launch + '&ref=main');
+		expect(rinspaceTheme.getResponsiveThemeId?.()).toBeUndefined();
+		window.history.replaceState(null, '', launch);
+		media.matches = false;
+		expect(rinspaceTheme.getResponsiveThemeId?.()).toBeUndefined();
+	} finally {
+		window.history.replaceState(null, '', initial);
+		Reflect.deleteProperty(window, 'ReactNativeWebView');
+		Object.defineProperty(window, 'innerWidth', { configurable: true, value: width });
+		if (previous) Object.defineProperty(window, 'matchMedia', previous);
+		else Reflect.deleteProperty(window, 'matchMedia');
+	}
+});
