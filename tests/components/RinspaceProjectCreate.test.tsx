@@ -100,7 +100,9 @@ it('does not stage a cover when the user cancels the crop', async () => {
 	Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: jest.fn() });
 	try {
 		startTagFlow();
-		fireEvent.change(await screen.findByLabelText('Cover image'), {
+		const input = await screen.findByLabelText('Cover image');
+		await waitFor(() => expect(input).toBeEnabled());
+		fireEvent.change(input, {
 			target: { files: [new File(['picture'], 'cover.png', { type: 'image/png' })] },
 		});
 		expect(screen.getByText('Crop project cover')).toBeInTheDocument();
@@ -193,7 +195,7 @@ it('keeps an unfinished request before starting another form and ignores its lat
 it('retains the current request if its recovery copy cannot be stored', async () => {
 	const draft = saveUnfinishedCreation();
 	const original = Storage.prototype.setItem;
-	const storage = jest.spyOn(Storage.prototype, 'setItem').mockImplementation(function (key, value) {
+	const storage = jest.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
 		if (key.includes(':saved:')) throw new DOMException('Storage full', 'QuotaExceededError');
 		return original.call(this, key, value);
 	});

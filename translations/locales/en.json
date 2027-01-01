@@ -1,4 +1,11 @@
 {
+  "Synopsis": "Synopsis",
+  "Create “{tag}”": "Create “{{tag}}”",
+  "Parent tags (optional)": "Parent tags (optional)",
+  "Which topics belong under this tag?": "Which topics belong under this tag?",
+  "Back to tags": "Back to tags",
+  "Create and add": "Create and add",
+  "Rinspace account changed. Reopen project management for the current account.": "Rinspace account changed. Reopen project management for the current account.",
   "Gitea accepted commit {hash}. Publication is processed separately.": "Gitea accepted commit {{hash}}. Publication is processed separately.",
   "PDF compiler temporarily unavailable. Your manuscript is saved. Try publishing again later.": "PDF compiler temporarily unavailable. Your manuscript is saved. Try publishing again later.",
   "You can close this panel; publication will continue.": "You can close this panel; publication will continue.",

@@ -2,6 +2,9 @@
 import { readFileSync } from 'node:fs';
 
 const sourceFiles = [
+	'extras/workspace/rinspace/RinspaceInlineTag.tsx',
+	'extras/workspace/rinspace/RinspacePublishToolbar.tsx',
+	'extras/workspace/rinspace/RinspacePublicationMeta.tsx',
 	'extras/workspace/rinspace/RinspaceTagPicker.tsx',
 	'extras/workspace/rinspace/RinspaceCoverCrop.tsx',
 	'extras/workspace/rinspace/RinspaceCoverField.tsx',
