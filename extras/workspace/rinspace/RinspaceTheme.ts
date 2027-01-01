@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { WorkspaceExtensions } from '@/workspace/contracts';
 
+import { appLaunch, appWriterMedia } from './RinspaceAppEntry';
 import { isRinspaceAccountRoute } from './RinspaceRoutePolicy';
 
 type Preference = 'light' | 'dark' | 'system';
@@ -11,7 +12,13 @@ let sessionPreference: Preference | undefined;
 export const rinspaceTheme: NonNullable<WorkspaceExtensions['theme']> = {
 	getResponsiveThemeId() {
 		if (!isRinspaceAccountRoute(window.location.search, window.location.origin)) return undefined;
-		return window.innerWidth < 760 ? 'texlyre-mobile-theme' : undefined;
+		if (window.innerWidth < 760) return 'texlyre-mobile-theme';
+		if (window === window.top && 'ReactNativeWebView' in window && window.matchMedia?.(appWriterMedia).matches) {
+			const query = new URLSearchParams(window.location.search);
+			const coordinate = [query.get('owner'), query.get('repository')].join('/');
+			if (appLaunch(window.location, coordinate)) return 'texlyre-mobile-theme';
+		}
+		return undefined;
 	},
 	getPreference() {
 		if (window.location.origin !== 'https://rinspace.com') return undefined;

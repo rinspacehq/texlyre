@@ -499,3 +499,13 @@
 		display: none;
 	}
 }
+
+.rinspace-publication[data-draft-actions] .publication-options {
+	grid-template-columns: minmax(0, 1fr);
+}
+.rinspace-publication[data-draft-actions] .publication-actions button.button {
+	flex: 1;
+	min-height: 44px;
+	padding: 8px;
+	font-size: 15px;
+}

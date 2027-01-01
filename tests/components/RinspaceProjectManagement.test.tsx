@@ -252,3 +252,47 @@ it('preserves scope when the candidate check fails and will not create until it 
 	expect(createTag).not.toHaveBeenCalled();
 	expect(tagCandidates).toHaveBeenCalledTimes(2);
 });
+
+it.each([
+	['Save Draft', 'draft'],
+	['Publish', 'published'],
+])('applies the app draft action %s directly, preserving the chosen visibility', async (action, status) => {
+	const saved = jest.fn();
+	const prepare = jest.fn(async () => ({}));
+	render(<RinspaceProjectEdit project={project} appWriter publishSource
+		beforeSave={prepare} onClose={jest.fn()} onSaved={saved} />);
+	await waitFor(() => expect(button(action)).toBeEnabled());
+	expect(screen.queryByRole('radio', { name: 'Published' })).toBeNull();
+	fireEvent.click(screen.getByRole('radio', { name: 'Public' }));
+	fill('Title', 'A new title');
+	fireEvent.click(button(action));
+	await waitFor(() => expect(saved).toHaveBeenCalledTimes(1));
+	const intent = expect.objectContaining({ title: 'A new title', publicationStatus: status, sourceVisibility: 'open' });
+	expect(prepare).toHaveBeenCalledWith(intent, expect.any(AbortSignal));
+	expect(update).toHaveBeenCalledWith('41', intent, expect.any(AbortSignal), 'alice');
+	expect(saved.mock.calls[0][1].management.publicationStatus).toBe(status);
+});
+
+it('allows an untitled app draft to be saved but never published', async () => {
+	const draft = { ...project, management: { ...project.management!, untitled: true } };
+	render(<RinspaceProjectEdit project={draft} appWriter publishSource onClose={jest.fn()} onSaved={jest.fn()} />);
+	await waitFor(() => expect(button('Save Draft')).toBeEnabled());
+	fill('Title', '  ');
+	expect(button('Publish')).toBeDisabled();
+	fireEvent.click(button('Publish'));
+	expect(update).not.toHaveBeenCalled();
+	fireEvent.click(button('Save Draft'));
+	await waitFor(() => expect(update).toHaveBeenCalledWith('41', expect.objectContaining({
+		title: '', publicationStatus: 'draft',
+	}), expect.any(AbortSignal), 'alice'));
+});
+
+it('requires a status change before returning an already published app work to draft', async () => {
+	const published = { ...project, management: { ...project.management!, publicationStatus: 'published' as const } };
+	render(<RinspaceProjectEdit project={published} appWriter publishSource onClose={jest.fn()} onSaved={jest.fn()} />);
+	await waitFor(() => expect(button('Publish')).toBeEnabled());
+	expect(screen.queryByRole('button', { name: 'Save Draft' })).toBeNull();
+	fireEvent.click(screen.getByRole('radio', { name: 'Draft' }));
+	expect(button('Save Draft')).toBeEnabled();
+	expect(update).not.toHaveBeenCalled();
+});

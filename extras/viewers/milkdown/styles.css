@@ -306,7 +306,7 @@
 
 .rin-chapter-path { display: contents; }
 .rin-chapter-path > summary { display: none; }
-@media (max-width: 759px) {
+@media (max-width: 759px), (max-width: 1024px) and (max-height: 520px) {
   html[data-app-writer] .ui-viewer .rin-chapter-index {
     display: inline-flex;
     white-space: nowrap;
@@ -318,18 +318,36 @@
   html[data-app-writer] .ui-viewer [data-role="plugin"]:has(.rin-chapter-index) > .ui-list-content {
     display: none;
   }
-  html[data-app-writer] .rinspace-book-catalog { width: 100%; padding: 12px; }
+  html[data-app-writer] .rinspace-book-catalog {
+    width: 100%;
+    padding: 12px 16px;
+    background: var(--rin-paper);
+    color: var(--rin-ink);
+  }
+  html[data-app-writer] .rinspace-book-catalog > .ui-toolbar > button {
+    min-height: 44px;
+    padding: 0 8px;
+    color: var(--rin-accent);
+    background: none;
+    border: none;
+    font-size: 15px;
+  }
   html[data-app-writer] .rinspace-book-catalog > .ui-toolbar { gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
   html[data-app-writer] .rinspace-book-catalog h2 { font-size: 18px; overflow-wrap: anywhere; }
   html[data-app-writer] .rinspace-book-catalog .ui-list-item {
     min-height: 48px;
-    padding: 1px 4px 1px 10px;
+    padding: 2px 0;
     gap: 0;
     border-width: 0 0 1px;
     border-radius: 0;
   }
   html[data-app-writer] .rinspace-book-catalog .rinspace-chapter-open {
     min-width: 0;
+    padding: 6px 4px;
+    background: none;
+    border: none;
+    box-shadow: none;
+    color: var(--rin-ink);
     align-items: flex-start;
     justify-content: center;
     text-align: start;

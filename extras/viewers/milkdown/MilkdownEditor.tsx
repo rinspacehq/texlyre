@@ -18,10 +18,12 @@ import { createLinkClickHandler } from './linkClick';
 import { frontmatterSchema, remarkFrontmatterPlugin } from './plugins/frontmatter';
 import LegacyMilkdownEditor from './LegacyMilkdownEditor';
 import MilkdownToolbar from './toolbar/MilkdownToolbar';
+import { AppInlineMath, type InlineTarget } from './toolbar/AppInlineMath';
 import QuiverProjectEditor from './QuiverProjectEditor';
 
 interface Props {
 	markdown: string;
+	appDocument?: boolean;
 	editable: boolean;
 	onChange(markdown: string): void;
 	onReady?(editor: Editor, flush?: () => string): void;
@@ -42,6 +44,30 @@ const SharedFileEditor: React.FC<Props> = props => {
 	const current = useRef(props);
 	useLayoutEffect(() => { current.current = props; }, [props]);
 	const [editor, setEditor] = useState<Editor>();
+	const [inline, setInline] = useState<InlineTarget>();
+	// Focus collapses the mobile bars. Keep the formula under the finger until
+	// click, otherwise the browser retargets the tap to the following paragraph.
+	const editFormula = (event: React.MouseEvent) => {
+		if (!editor || !props.editable || !(event.target instanceof Element)) return;
+		const math = event.target.closest('span[data-type="math_inline"]');
+		if (!math) return;
+		if (event.type === 'mousedown') {
+			event.preventDefault();
+			event.stopPropagation();
+			return;
+		}
+		editor.action(ctx => {
+			const view = ctx.get(editorViewCtx);
+			if (!view.dom.contains(math) || view.composing) return;
+			const pos = view.posAtDOM(math, 0);
+			const at = [pos, pos - 1, pos + 1].find(index => index >= 0 && index < view.state.doc.content.size &&
+				view.state.doc.nodeAt(index)?.type.name === 'math_inline' && view.nodeDOM(index) === math);
+			if (at === undefined) return;
+			event.preventDefault();
+			event.stopPropagation();
+			setInline({ view, at });
+		});
+	};
 	const [error, setError] = useState('');
 	const configure = useCallback((crepe: Parameters<NonNullable<React.ComponentProps<typeof DocumentEditor>['configure']>>[0]) => {
 		crepe.editor.use(remarkFrontmatterPlugin).use(frontmatterSchema).use(projectImageAttributes);
@@ -72,8 +98,11 @@ const SharedFileEditor: React.FC<Props> = props => {
 		return () => element.removeEventListener('paste', paste, true);
 	}, [editor]);
 	return <MilkdownProvider>
-		<div ref={root} className='milkdown-editor-shell rinspace-document-editor' dir={props.textDirection === 'auto' ? undefined : props.textDirection}>
-			{props.showToolbar !== false && <div className='rinspace-document-toolbar'><MilkdownToolbar restrictHeadings={props.restrictHeadings}
+		<div ref={root} className='milkdown-editor-shell rinspace-document-editor'
+			dir={props.textDirection === 'auto' ? undefined : props.textDirection}
+			onMouseDownCapture={props.appDocument ? editFormula : undefined}
+			onClickCapture={props.appDocument ? editFormula : undefined}>
+			{props.showToolbar !== false && <div className='rinspace-document-toolbar'><MilkdownToolbar onInlineMath={props.appDocument ? view => setInline({ view }) : undefined} restrictHeadings={props.restrictHeadings}
 				editor={editor}
 				getCurrentFilePath={props.getCurrentFilePath}
 				onDisplayMath={() => handle.current?.insertDisplayMath()}
@@ -96,6 +125,7 @@ const SharedFileEditor: React.FC<Props> = props => {
 				}}
 				labels={{ math: t('Display Math'), mathEditor: t('Edit formula'), done: t('Done'), inlineEditor: t('Inline Math'), save: t('Save'), cancel: t('Cancel') }}
 			/>
+			{inline && <AppInlineMath {...inline} onClose={() => setInline(undefined)} />}
 			{error && <p className='ui-message' data-tone='error' role='alert'>{error}</p>}
 		</div>
 	</MilkdownProvider>;
